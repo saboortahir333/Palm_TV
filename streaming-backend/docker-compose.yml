@@ -1,0 +1,69 @@
+
+services:
+  # 1. Laravel PHP-FPM Application Server
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: streaming-platform-backend
+    container_name: streaming_backend_app
+    restart: unless-stopped
+    tty: true
+    environment:
+      SERVICE_NAME: app
+    volumes:
+      - ./:/var/www
+    networks:
+      - streaming_network
+
+  # 2. NGINX Web Server Configuration
+  nginx:
+    image: nginx:alpine
+    container_name: streaming_backend_nginx
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - ./:/var/www
+      - ./docker-compose/nginx:/etc/nginx/conf.d/
+    networks:
+      - streaming_network
+    depends_on:
+      - app
+
+  # 3. MySQL Isolated Database Storage
+  mysql:
+    image: mysql:8.0
+    container_name: streaming_backend_db
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_DATABASE: streaming_db
+      MYSQL_ROOT_PASSWORD: root_secure_password
+    volumes:
+      - streaming_db_data:/var/lib/mysql
+    networks:
+      - streaming_network
+
+  # 4. Redis Cache & Queue Manager
+  redis:
+    image: redis:alpine
+    container_name: streaming_backend_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - streaming_redis_data:/data
+    networks:
+      - streaming_network
+
+networks:
+  streaming_network:
+    driver: bridge
+
+volumes:
+  streaming_db_data:
+    driver: local
+  streaming_redis_data:
+    driver: local

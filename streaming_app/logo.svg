@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400">
+  <g fill="#ffffff">
+    <path d="M170 320 L170 150 Q170 80 240 80 L300 80 Q390 80 390 165 Q390 250 300 250 L240 250 L240 320 Z"/>
+    <path d="M145 140 C120 90,120 60,150 20 C175 60,180 95,170 140 Z"/>
+    <path d="M190 120 C180 60,205 20,250 0 C245 60,225 100,190 120 Z"/>
+    <path d="M125 175 C90 140,70 120,40 110 C70 170,95 200,125 210 Z"/>
+  </g>
+
+  <text x="420" y="285"
+        font-family="Arial, Helvetica, sans-serif"
+        font-size="240"
+        font-weight="700"
+        fill="#ffffff">alm</text>
+
+  <text x="860" y="255"
+        font-family="Arial, Helvetica, sans-serif"
+        font-size="180"
+        font-weight="700"
+        fill="#ff0033">TV</text>
+</svg>

@@ -1,0 +1,24 @@
+# IDE / editor
+.cursor/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+**/firebase_credentials.json
+**/google-services.json
+palmtv-firebase.json
+
+# Large archives (source code is already in folders)
+*.zip
+
+# OS / temp
+*.log
+*.tmp

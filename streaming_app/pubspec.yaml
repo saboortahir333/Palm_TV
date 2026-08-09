@@ -1,0 +1,81 @@
+name: palm_tv
+description: "Palm TV - Your streaming destination."
+publish_to: 'none'
+
+version: 1.0.1+2
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # 1. High-performance network requests for querying your Laravel API
+  dio: ^5.10.0
+
+  # 2. Modern state management layer
+  flutter_riverpod: ^2.6.1
+
+  # 3. Modern video player — supports HLS/DASH, quality selection, PiP, subtitles.
+  #    Replaces better_player_enhanced which had broken Gradle/compileSdk issues.
+  #    Note: media_kit 1.2.6 + Flutter 3.38+ crashes on Hot Restart (Shift+R).
+  #    Use Hot Reload (r) or Stop + Run until a fixed release is on pub.dev.
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.7
+
+  # Official YouTube Live plays IN-APP via flutter_inappwebview embed.
+  # Never scrape YouTube HLS into media_kit. Never open the YouTube app by default.
+  flutter_inappwebview: ^6.1.5
+  url_launcher: ^6.3.2
+
+  # Keep screen awake during live HLS playback.
+  wakelock_plus: ^1.2.10
+
+  # 4. Safe persistent token storage for user login profiles later
+  flutter_secure_storage: ^9.2.4
+
+  # The following adds the Cupertino Icons font to your application.
+  cupertino_icons: ^1.0.8
+  cached_network_image: ^3.4.1
+  flutter_svg: ^2.3.0
+  shared_preferences: ^2.3.2
+
+  # Firebase & Push Notifications
+  firebase_core: ^3.15.2
+  firebase_messaging: ^15.2.10
+  flutter_local_notifications: ^17.2.4
+  share_plus: ^12.0.2
+  path_provider: ^2.1.6
+  screen_brightness: ^2.1.11
+  background_downloader: ^9.5.6
+  google_mobile_ads: ^9.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  # The "flutter_lints" package below contains a set of recommended lints
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/images/app_icon.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#000000"
+  adaptive_icon_foreground: "assets/images/app_icon.png"
+  # Keep mark inside Android adaptive safe zone (prevents stretch / edge-clipping)
+  adaptive_icon_foreground_scale_factor: 0.68
+  remove_alpha_ios: true
+  background_color_ios: "#000000"
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/
+    - assets/images/channel_logos/
+    - assets/videos/Palm_TV_Video.mp4
