@@ -12,6 +12,7 @@ import '../../profile/presentation/profile_screen.dart';
 import '../../../core/ads/ads_service.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
+import '../../../core/providers/subscription_provider.dart';
 
 /// Kept as [ConsumerWidget] so hot reload stays stable after type changes.
 class MainApp extends ConsumerWidget {
@@ -19,6 +20,8 @@ class MainApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Warm subscription billing + entitlement cache on app shell start.
+    ref.watch(subscriptionProvider);
     return const _MainShell();
   }
 }

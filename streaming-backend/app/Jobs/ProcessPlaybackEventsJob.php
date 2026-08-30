@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Jobs\PrecomputeClipsFeedJob;
 use App\Models\PlaybackEvent;
 use App\Models\Video;
 use App\Models\WatchHistory;
@@ -66,6 +67,22 @@ class ProcessPlaybackEventsJob
                         'updated_at' => now(),
                     ]
                 );
+            }
+        }
+
+        if ($this->userId && $playStarts !== []) {
+            $watchedClip = Video::query()
+                ->whereIn('id', array_keys($playStarts))
+                ->whereIn('video_type', ['clip', 'clips'])
+                ->exists();
+
+            if ($watchedClip) {
+                try {
+                    app(\App\Services\Gateway\ClipsFeedService::class)->forget($this->userId);
+                    PrecomputeClipsFeedJob::dispatch($this->userId);
+                } catch (\Throwable) {
+                    // Non-fatal — feed falls back to live query until next cron warm.
+                }
             }
         }
 

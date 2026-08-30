@@ -6,12 +6,11 @@ use App\Models\LiveChannel;
 use App\Models\LiveChannelStream;
 use App\Services\CatalogCache;
 use App\Services\HlsLiveHealthProbe;
-use App\Services\YouTubeLiveResolver;
 use Illuminate\Console\Command;
 
 /**
- * Phase 3 reliability cron: probe HLS freshness / resolve YouTube live IDs,
- * then apply tolerant healthy → degraded → offline transitions.
+ * Phase 3 reliability cron: probe HLS freshness, then apply tolerant
+ * healthy → degraded → offline transitions.
  *
  * cPanel: schedule `php artisan streams:check` every 15–60 minutes
  * (also registered in routes/console.php).
@@ -21,11 +20,13 @@ class CheckLiveStreamHealth extends Command
     protected $signature = 'streams:check
                             {--channel= : Optional live_channels.id to check a single row}';
 
-    protected $description = 'Verify live channel HLS freshness and YouTube broadcast status';
+    protected $description = 'Verify live channel HLS freshness and health status';
 
-    public function handle(HlsLiveHealthProbe $hlsProbe, YouTubeLiveResolver $youtube): int
+    public function handle(HlsLiveHealthProbe $hlsProbe): int
     {
-        $query = LiveChannel::query()->orderBy('id');
+        $query = LiveChannel::query()
+            ->hlsOnly()
+            ->orderBy('id');
         if ($this->option('channel')) {
             $query->where('id', (int) $this->option('channel'));
         }
@@ -35,9 +36,7 @@ class CheckLiveStreamHealth extends Command
         $fail = 0;
 
         foreach ($channels as $channel) {
-            $result = $channel->isYoutube()
-                ? $youtube->resolve($channel, persist: true)
-                : $this->probeHlsChannel($channel, $hlsProbe);
+            $result = $this->probeHlsChannel($channel, $hlsProbe);
 
             $healthy = (bool) ($result['ok'] ?? false);
             $reason = (string) ($result['reason'] ?? '');

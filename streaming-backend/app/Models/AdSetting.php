@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\CatalogCache;
 use Illuminate\Database\Eloquent\Model;
 
 class AdSetting extends Model
@@ -39,5 +40,15 @@ class AdSetting extends Model
             'interstitial_probability' => 'integer',
             'interstitial_interval' => 'integer',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        $bust = function () {
+            CatalogCache::forgetAdsConfig();
+        };
+
+        static::saved($bust);
+        static::deleted($bust);
     }
 }

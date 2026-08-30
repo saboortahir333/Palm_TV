@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../../models/live_channel_model.dart';
 import '../../../models/video_model.dart';
 
 class BannerItem {
@@ -12,6 +13,7 @@ class BannerItem {
   final String? genre;
   final String? link;
   final VideoModel? video;
+  final LiveChannelModel? liveChannel;
 
   BannerItem({
     required this.imageUrl,
@@ -20,7 +22,10 @@ class BannerItem {
     this.genre,
     this.link,
     this.video,
+    this.liveChannel,
   });
+
+  bool get isLive => liveChannel != null;
 }
 
 class BannerCarousel extends StatefulWidget {
@@ -234,6 +239,28 @@ class _BannerSlide extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (banner.isLive) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Text(
+                        'LIVE',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   _CinematicTitle(
                     title: banner.title ?? 'Featured',
                   ),

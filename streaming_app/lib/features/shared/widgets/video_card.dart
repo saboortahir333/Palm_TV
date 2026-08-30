@@ -13,6 +13,12 @@ class VideoCard extends StatefulWidget {
   final bool isPlaying;
   final bool isNew;
 
+  /// 0–1 watch progress for Netflix-style bottom bar on the thumbnail.
+  final double? watchProgress;
+
+  /// Small corner badge (e.g. SERIES / IN).
+  final String? badgeLabel;
+
   const VideoCard({
     super.key,
     required this.title,
@@ -23,6 +29,8 @@ class VideoCard extends StatefulWidget {
     this.duration,
     this.isPlaying = false,
     this.isNew = false,
+    this.watchProgress,
+    this.badgeLabel,
   });
 
   @override
@@ -229,6 +237,57 @@ class _VideoCardState extends State<VideoCard>
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 0.8,
                               ),
+                            ),
+                          ),
+                        ),
+
+                      if (widget.badgeLabel != null &&
+                          widget.badgeLabel!.trim().isNotEmpty)
+                        Positioned(
+                          top: widget.isNew ? 34 : 8,
+                          right: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.75),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              widget.badgeLabel!,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                        ),
+
+                      // Netflix-style continue-watching bar
+                      if (widget.watchProgress != null &&
+                          widget.watchProgress! > 0.02 &&
+                          widget.watchProgress! < 0.95)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: SizedBox(
+                            height: 3,
+                            child: Stack(
+                              children: [
+                                Container(
+                                  color: Colors.white.withValues(alpha: 0.28),
+                                ),
+                                FractionallySizedBox(
+                                  widthFactor:
+                                      widget.watchProgress!.clamp(0.02, 1.0),
+                                  child: Container(
+                                    color: AppColors.accentRed,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),

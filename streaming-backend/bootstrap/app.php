@@ -16,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // 1. Tell Laravel to accept asynchronous cross-origin requests from your Flutter web app
         $middleware->api(prepend: [
             \Illuminate\Http\Middleware\HandleCors::class,
+            \App\Http\Middleware\ApiGatewayMiddleware::class,
         ]);
 
         // 2. Safely bypass web state token validation for internal development requests
@@ -25,6 +26,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'premium' => \App\Http\Middleware\CheckSubscription::class,
+            'api.gateway' => \App\Http\Middleware\ApiGatewayMiddleware::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

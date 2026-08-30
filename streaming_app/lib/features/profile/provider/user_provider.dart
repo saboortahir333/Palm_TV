@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// Mock profile user — superseded by [authProvider] + [subscriptionProvider].
+/// Kept only so older imports do not break; do not use for new UI.
+@Deprecated('Use authProvider and subscriptionProvider instead')
 class UserModel {
   final int id;
   final String name;
@@ -16,14 +19,13 @@ class UserModel {
   });
 }
 
+@Deprecated('Use subscriptionProvider instead')
 final userProvider = FutureProvider<UserModel>((ref) async {
-  // Mock user data (in a real app, this would fetch from API)
-  await Future.delayed(Duration(milliseconds: 500));
   return UserModel(
-    id: 1,
-    name: 'Saboor',
-    email: 'saboor@streamcore.app',
-    isSubscribed: true,
-    subscriptionExpiry: 'Jan 15, 2025',
+    id: 0,
+    name: 'User',
+    email: '',
+    isSubscribed: false,
+    subscriptionExpiry: '',
   );
 });

@@ -40,7 +40,8 @@ class EpisodesRelationManager extends RelationManager
                 Forms\Components\TextInput::make('video_url')
                     ->label('Direct Video URL')
                     ->url()
-                    ->maxLength(255)
+                    ->maxLength(2048)
+                    ->helperText('HTTPS HLS/MP4 you host, or official YouTube watch URL (e.g. Doordarshan) for in-app embed.')
                     ->required(fn (Forms\Get $get) => $get('video_source_type') === 'url')
                     ->visible(fn (Forms\Get $get) => $get('video_source_type') === 'url'),
                 Forms\Components\FileUpload::make('video_path')

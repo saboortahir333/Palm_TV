@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/providers/watch_progress_provider.dart';
 import '../../ads/widgets/banner_ad_widget.dart';
 import '../../home/provider/home_feed_provider.dart';
 import '../provider/search_provider.dart';
@@ -153,22 +154,63 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               width: 140,
                               height: 80,
                               color: context.tertiaryBg,
-                              child: video.thumbnailPath != null
-                                  ? CachedNetworkImage(
-                                      imageUrl: video.thumbnailPath!,
-                                      fit: BoxFit.cover,
-                                      memCacheWidth: (140 *
-                                              MediaQuery.devicePixelRatioOf(
-                                                context,
-                                              ))
-                                          .round(),
-                                      memCacheHeight: (80 *
-                                              MediaQuery.devicePixelRatioOf(
-                                                context,
-                                              ))
-                                          .round(),
-                                    )
-                                  : Icon(Icons.movie, color: context.textSecondary),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  video.thumbnailPath != null
+                                      ? CachedNetworkImage(
+                                          imageUrl: video.thumbnailPath!,
+                                          fit: BoxFit.cover,
+                                          memCacheWidth: (140 *
+                                                  MediaQuery.devicePixelRatioOf(
+                                                    context,
+                                                  ))
+                                              .round(),
+                                          memCacheHeight: (80 *
+                                                  MediaQuery.devicePixelRatioOf(
+                                                    context,
+                                                  ))
+                                              .round(),
+                                        )
+                                      : Icon(Icons.movie,
+                                          color: context.textSecondary),
+                                  Builder(
+                                    builder: (context) {
+                                      ref.watch(watchProgressProvider);
+                                      final fraction = ref
+                                          .read(watchProgressProvider.notifier)
+                                          .progressFractionFor(video.id);
+                                      if (fraction <= 0.02 ||
+                                          fraction >= 0.95) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      return Positioned(
+                                        left: 0,
+                                        right: 0,
+                                        bottom: 0,
+                                        child: SizedBox(
+                                          height: 3,
+                                          child: Stack(
+                                            children: [
+                                              Container(
+                                                color: Colors.white
+                                                    .withValues(alpha: 0.28),
+                                              ),
+                                              FractionallySizedBox(
+                                                widthFactor:
+                                                    fraction.clamp(0.02, 1.0),
+                                                child: Container(
+                                                  color: AppColors.accentRed,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                           SizedBox(width: 16),
@@ -293,6 +335,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             itemCount: results.length,
             itemBuilder: (context, index) {
               final video = results[index];
+              ref.watch(watchProgressProvider);
+              final fraction = ref
+                  .read(watchProgressProvider.notifier)
+                  .progressFractionFor(video.id);
               return GestureDetector(
                 onTap: () {
                   Navigator.of(context).push(
@@ -320,6 +366,29 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                           )
                         else
                           Icon(Icons.movie, color: context.textTertiary),
+                        if (fraction > 0.02 && fraction < 0.95)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: SizedBox(
+                              height: 3,
+                              child: Stack(
+                                children: [
+                                  Container(
+                                    color:
+                                        Colors.white.withValues(alpha: 0.28),
+                                  ),
+                                  FractionallySizedBox(
+                                    widthFactor: fraction.clamp(0.02, 1.0),
+                                    child: Container(
+                                      color: AppColors.accentRed,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),

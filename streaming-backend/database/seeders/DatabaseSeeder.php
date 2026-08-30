@@ -26,10 +26,13 @@ class DatabaseSeeder extends Seeder
         );
 
         $this->call([
+            SubscriptionPlanSeeder::class,
             ContentSeeder::class,
+            InternationalCatalogSeeder::class,
             FixBrokenThumbnailsSeeder::class,
             FixPlaybackSeeder::class,
             AdSettingSeeder::class,
+            IndianTvShowsSeeder::class,
         ]);
     }
 }

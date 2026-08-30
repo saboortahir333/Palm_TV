@@ -2,7 +2,7 @@ name: palm_tv
 description: "Palm TV - Your streaming destination."
 publish_to: 'none'
 
-version: 1.0.1+4
+version: 1.0.2+12
 
 environment:
   sdk: ^3.12.2
@@ -51,6 +51,14 @@ dependencies:
   screen_brightness: ^2.1.11
   background_downloader: ^9.5.6
   google_mobile_ads: ^9.0.0
+  video_player: ^2.14.0
+  connectivity_plus: ^6.1.4
+  crypto: ^3.0.6
+
+  # Google Play Billing / App Store IAP (subscriptions)
+  # in_app_purchase_android 0.5.x ships Google Play Billing Library 8+ (required Aug 2026)
+  in_app_purchase: ^3.3.0
+  in_app_purchase_android: ^0.5.2
 
 dev_dependencies:
   flutter_test:

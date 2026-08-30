@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_strings.dart';
+import '../../../core/providers/watch_progress_provider.dart';
 import '../../ads/widgets/banner_ad_widget.dart';
 import '../../home/provider/home_feed_provider.dart';
 import '../../shared/widgets/video_card.dart';
@@ -14,6 +15,8 @@ class MoviesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final feedAsync = ref.watch(homeFeedProvider);
+    ref.watch(watchProgressProvider);
+    final progressNotifier = ref.read(watchProgressProvider.notifier);
 
     return Scaffold(
       appBar: AppBar(title: Text(AppStrings.navClips)),
@@ -46,9 +49,12 @@ class MoviesScreen extends ConsumerWidget {
                   itemCount: allVideos.length,
                   itemBuilder: (context, index) {
                     final video = allVideos[index];
+                    final progress =
+                        progressNotifier.progressFractionFor(video.id);
                     return VideoCard(
                       title: video.title,
                       thumbnailUrl: video.thumbnailPath,
+                      watchProgress: progress > 0 ? progress : null,
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(

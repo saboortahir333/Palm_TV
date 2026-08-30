@@ -34,10 +34,17 @@ class AdsService {
 
   AdsConfig get config => _config;
 
+  /// Set by [subscriptionProvider] when entitlement changes. Premium ad-free
+  /// subscribers skip interstitial / app-open / banner monetization.
+  bool adFreeUnlocked = false;
+
   bool get isSupported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   bool get bannerEnabled =>
-      isSupported && _config.bannerEnabled && _config.bannerId.isNotEmpty;
+      isSupported &&
+      !adFreeUnlocked &&
+      _config.bannerEnabled &&
+      _config.bannerId.isNotEmpty;
 
   Future<void> initialize({ApiClient? apiClient}) async {
     if (_initialized || !isSupported) return;
@@ -167,6 +174,11 @@ class AdsService {
   Future<void> showInterstitial({VoidCallback? onDone}) async {
     void finish() => onDone?.call();
 
+    if (adFreeUnlocked) {
+      finish();
+      return;
+    }
+
     if (!_initialized ||
         !isSupported ||
         !_config.interstitialEnabled ||
@@ -238,6 +250,8 @@ class AdsService {
   }
 
   Future<void> showAppOpenIfAvailable() async {
+    if (adFreeUnlocked) return;
+
     if (!_initialized ||
         !isSupported ||
         _isShowingAppOpen ||

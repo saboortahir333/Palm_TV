@@ -1,73 +1,159 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/constants/api_endpoints.dart';
+import '../../../core/services/media_service.dart';
 import '../../../models/video_model.dart';
 import '../../home/provider/home_feed_provider.dart';
+import '../controller/clips_playback.dart';
 
 class ClipsState {
   final bool isLoading;
+  final bool isLoadingMore;
   final List<VideoModel> clips;
   final String? error;
+  final int page;
+  final bool hasMore;
 
-  ClipsState({
+  const ClipsState({
     this.isLoading = false,
+    this.isLoadingMore = false,
     this.clips = const [],
     this.error,
+    this.page = 1,
+    this.hasMore = true,
   });
 
   ClipsState copyWith({
     bool? isLoading,
+    bool? isLoadingMore,
     List<VideoModel>? clips,
     String? error,
+    int? page,
+    bool? hasMore,
   }) {
     return ClipsState(
       isLoading: isLoading ?? this.isLoading,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       clips: clips ?? this.clips,
       error: error,
+      page: page ?? this.page,
+      hasMore: hasMore ?? this.hasMore,
     );
   }
 }
 
-class ClipsNotifier extends StateNotifier<ClipsState> {
-  final Ref _ref;
+/// Parses API `meta.has_more` — source of truth for clips pagination.
+bool parseClipsHasMore(Object? meta) => MediaService.parseClipsHasMore(meta);
 
-  ClipsNotifier(this._ref) : super(ClipsState(isLoading: true)) {
-    _fetchClips();
+List<VideoModel> _dedupePlayable(Iterable<VideoModel> source) {
+  final seen = <int>{};
+  final out = <VideoModel>[];
+  for (final video in source) {
+    if (!video.isActive) continue;
+    if (!video.isClip && !_looksLikeReel(video)) continue;
+    if (!video.isYoutube && !_hasDirectPlayableUrl(video)) continue;
+    if (!seen.add(video.id)) continue;
+    out.add(video);
+  }
+  return out;
+}
+
+bool _hasDirectPlayableUrl(VideoModel video) {
+  final url = video.clipPlayUrl ?? video.videoUrl;
+  return url.trim().isNotEmpty;
+}
+
+/// Reels feed should only contain short progressive MP4, clip rows, or YouTube.
+bool _looksLikeReel(VideoModel video) {
+  if (video.isClip) return true;
+  if (video.isYoutube) return true;
+
+  final url = (video.clipPlayUrl ?? video.videoUrl).toLowerCase();
+  if (url.contains('/shorts/')) return true;
+  if (ApiEndpoints.isProgressiveMediaUrl(url)) {
+    final duration = video.duration;
+    if (duration == null || duration <= 0) return true;
+    return duration <= 180;
   }
 
-  Future<void> _fetchClips() async {
+  return false;
+}
+
+class ClipsNotifier extends StateNotifier<ClipsState> {
+  ClipsNotifier(this._ref) : super(const ClipsState(isLoading: true)) {
+    _fetchClips(reset: true);
+  }
+
+  final Ref _ref;
+
+  Future<void> _fetchClips({required bool reset}) async {
     try {
       final mediaService = _ref.read(mediaServiceProvider);
-      // Fetch specifically from the "Clips" category
-      final clips = await mediaService.getCategoryVideos('clips');
-      
-      // If we couldn't find any clips, we'll try to fallback to any videos
-      if (clips.isEmpty) {
-         final homeFeed = await mediaService.getHomeFeedParsed();
-         final all = homeFeed.categories.expand((c) => c.videos).toList();
-         all.shuffle();
-         state = state.copyWith(isLoading: false, clips: all);
-      } else {
-         state = state.copyWith(isLoading: false, clips: clips);
+      final page = reset ? 1 : state.page + 1;
+
+      final feed = await mediaService.getClips(page: page);
+      var batch = _dedupePlayable(feed.videos);
+      var hasMore = feed.hasMore;
+
+      if (batch.isEmpty && reset) {
+        batch = _dedupePlayable(
+          await mediaService.getCategoryVideos('clips'),
+        );
+        hasMore = false;
       }
+
+      final merged = reset
+          ? batch
+          : _dedupePlayable([...state.clips, ...batch]);
+
+      state = state.copyWith(
+        isLoading: false,
+        isLoadingMore: false,
+        clips: merged,
+        error: null,
+        page: page,
+        hasMore: hasMore,
+      );
+      ClipsPlayback.retainUrlsForFeed(merged.map((v) => v.id));
     } catch (e) {
-      // Fall back to any active videos so the Clips tab still plays content
-      try {
-        final mediaService = _ref.read(mediaServiceProvider);
-        final homeFeed = await mediaService.getHomeFeedParsed();
-        final all = [
-          ...homeFeed.featuredVideos,
-          ...homeFeed.categories.expand((c) => c.videos),
-        ];
-        all.shuffle();
-        state = state.copyWith(isLoading: false, clips: all, error: null);
-      } catch (_) {
-        state = state.copyWith(isLoading: false, error: e.toString());
+      if (reset) {
+        try {
+          final mediaService = _ref.read(mediaServiceProvider);
+          final fallback = _dedupePlayable(
+            await mediaService.getCategoryVideos('clips'),
+          );
+          state = state.copyWith(
+            isLoading: false,
+            isLoadingMore: false,
+            clips: fallback,
+            error: fallback.isEmpty ? e.toString() : null,
+            page: 1,
+            hasMore: false,
+          );
+          ClipsPlayback.retainUrlsForFeed(fallback.map((v) => v.id));
+        } catch (_) {
+          state = state.copyWith(
+            isLoading: false,
+            isLoadingMore: false,
+            error: e.toString(),
+          );
+        }
+      } else {
+        state = state.copyWith(isLoadingMore: false, error: e.toString());
       }
     }
   }
 
   Future<void> refresh() async {
-    state = state.copyWith(isLoading: true, error: null);
-    await _fetchClips();
+    state = state.copyWith(isLoading: true, error: null, page: 1, hasMore: true);
+    await _fetchClips(reset: true);
+  }
+
+  Future<void> loadMoreIfNeeded(int visibleIndex) async {
+    if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
+    if (visibleIndex < state.clips.length - 3) return;
+    state = state.copyWith(isLoadingMore: true, error: null);
+    await _fetchClips(reset: false);
   }
 }
 

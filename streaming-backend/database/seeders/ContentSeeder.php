@@ -92,36 +92,40 @@ class ContentSeeder extends Seeder
                 'category_id' => $categoryMap['Trending Series'],
                 'title' => 'Breaking Bad',
                 'description' => 'A high school chemistry teacher diagnosed with inoperable lung cancer turns to manufacturing and selling methamphetamine in order to secure his family\'s future.',
-                'thumbnail_path' => 'https://image.tmdb.org/t/p/w500/ztkUQFLlC19CCMYHW9o1zWhJRNq.jpg',
+                'thumbnail_path' => 'https://static.tvmaze.com/uploads/images/original_untouched/501/1253519.jpg',
                 'video_url' => 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-                'duration' => 634,
+                'video_type' => 'series',
+                'duration' => null,
                 'is_featured' => true,
             ],
             [
                 'category_id' => $categoryMap['Trending Series'],
                 'title' => 'Stranger Things',
                 'description' => 'When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces, and one strange little girl.',
-                'thumbnail_path' => 'https://image.tmdb.org/t/p/w500/uOOtwVbSr4QDjAGIifLDwpb2Pdl.jpg',
+                'thumbnail_path' => 'https://static.tvmaze.com/uploads/images/original_untouched/595/1489169.jpg',
                 'video_url' => 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-                'duration' => 634,
+                'video_type' => 'series',
+                'duration' => null,
                 'is_featured' => true,
             ],
             [
                 'category_id' => $categoryMap['Trending Series'],
                 'title' => 'The Boys',
                 'description' => 'A group of vigilantes set out to take down corrupt superheroes who abuse their superpowers.',
-                'thumbnail_path' => 'https://image.tmdb.org/t/p/w500/in1R2dDc421JxsoRWaIIAqVI2KE.jpg',
+                'thumbnail_path' => 'https://static.tvmaze.com/uploads/images/original_untouched/619/1547768.jpg',
                 'video_url' => 'https://test-streams.mux.dev/test_001/stream.m3u8',
-                'duration' => 600,
-                'is_featured' => false,
+                'video_type' => 'series',
+                'duration' => null,
+                'is_featured' => true,
             ],
             [
                 'category_id' => $categoryMap['Trending Series'],
                 'title' => 'Elephants Dream',
                 'description' => 'Two strange characters explore a capricious machine in an industrial surrealist world.',
-                'thumbnail_path' => 'https://storage.cloud.google.com/gtv-videos-bucket/sample/images/ElephantsDream.jpg',
+                'thumbnail_path' => 'https://storage.googleapis.com/gtv-videos-bucket/sample/images/ElephantsDream.jpg',
                 'video_url' => 'https://test-streams.mux.dev/test_001/stream.m3u8',
-                'duration' => 600,
+                'video_type' => 'series',
+                'duration' => null,
                 'is_featured' => false,
             ],
             // Documentaries
@@ -143,13 +147,14 @@ class ContentSeeder extends Seeder
                 'duration' => 600,
                 'is_featured' => false,
             ],
-            // CLIPS (Fast Laughs style short videos)
+            // Clips (Fast Laughs style short videos)
             [
                 'category_id' => $categoryMap['Clips'],
                 'title' => 'Epic Action Sequence',
                 'description' => 'High speed car chase and explosions.',
-                'thumbnail_path' => 'https://image.tmdb.org/t/p/w500/rCzpDGLbOoPwLjy3OAm5NUPOTrC.jpg',
+                'thumbnail_path' => 'https://picsum.photos/seed/palm-clip-action/720/1280',
                 'video_url' => 'https://samplelib.com/lib/preview/mp4/sample-5s.mp4',
+                'video_type' => 'clip',
                 'duration' => 15,
                 'is_featured' => false,
             ],
@@ -157,8 +162,8 @@ class ContentSeeder extends Seeder
                 'category_id' => $categoryMap['Clips'],
                 'title' => 'Comedy Standup Short',
                 'description' => 'Hilarious moment from a top comedian.',
-                'thumbnail_path' => 'https://image.tmdb.org/t/p/w500/eU1i6eHXlzMOlEq0ku1Rzq7Y4wA.jpg',
-                'video_url' => 'https://www.w3schools.com/html/mov_bbb.mp4',
+                'thumbnail_path' => 'https://picsum.photos/seed/palm-clip-comedy/720/1280',
+                'video_url' => 'https://samplelib.com/lib/preview/mp4/sample-10s.mp4',
                 'duration' => 60,
                 'is_featured' => false,
             ],
@@ -166,8 +171,8 @@ class ContentSeeder extends Seeder
                 'category_id' => $categoryMap['Clips'],
                 'title' => 'Wild Nature Catch',
                 'description' => 'Incredible moment captured in the wild.',
-                'thumbnail_path' => 'https://image.tmdb.org/t/p/w500/8kOWDBK6XlPUzckuHDo3wwVRFwt.jpg',
-                'video_url' => 'https://media.w3.org/2010/05/sintel/trailer.mp4',
+                'thumbnail_path' => 'https://picsum.photos/seed/palm-clip-nature/720/1280',
+                'video_url' => 'https://samplelib.com/lib/preview/mp4/sample-15s.mp4',
                 'duration' => 15,
                 'is_featured' => false,
             ],
@@ -175,7 +180,7 @@ class ContentSeeder extends Seeder
                 'category_id' => $categoryMap['Clips'],
                 'title' => 'Intense Drama Moment',
                 'description' => 'A pivotal scene from an award-winning series.',
-                'thumbnail_path' => 'https://image.tmdb.org/t/p/w500/8kOWDBK6XlPUzckuHDo3wwVRFwt.jpg',
+                'thumbnail_path' => 'https://picsum.photos/seed/palm-clip-drama/720/1280',
                 'video_url' => 'https://samplelib.com/lib/preview/mp4/sample-5s.mp4',
                 'duration' => 15,
                 'is_featured' => false,
@@ -184,8 +189,8 @@ class ContentSeeder extends Seeder
                 'category_id' => $categoryMap['Clips'],
                 'title' => 'Street Racing Drift',
                 'description' => 'Amazing drifting skills on the street.',
-                'thumbnail_path' => 'https://image.tmdb.org/t/p/w500/rCzpDGLbOoPwLjy3OAm5NUPOTrC.jpg',
-                'video_url' => 'https://www.w3schools.com/html/mov_bbb.mp4',
+                'thumbnail_path' => 'https://picsum.photos/seed/palm-clip-racing/720/1280',
+                'video_url' => 'https://samplelib.com/lib/preview/mp4/sample-20s.mp4',
                 'duration' => 9,
                 'is_featured' => false,
             ],
@@ -246,10 +251,17 @@ class ContentSeeder extends Seeder
         ];
 
         foreach ($videos as $video) {
+            $categoryName = array_search($video['category_id'], $categoryMap, true);
+            $defaultType = match ($categoryName) {
+                'Trending Series' => 'series',
+                'Clips' => 'clip',
+                default => 'vod',
+            };
+
             Video::updateOrCreate(
                 ['title' => $video['title']],
                 array_merge($video, [
-                    'video_type' => 'vod',
+                    'video_type' => $video['video_type'] ?? $defaultType,
                     'is_active' => true,
                 ])
             );

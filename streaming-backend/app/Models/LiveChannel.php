@@ -90,6 +90,18 @@ class LiveChannel extends Model
         return $query->where('is_active', true);
     }
 
+    /**
+     * Play Store–safe catalog: direct HLS only. YouTube Live embeds are
+     * excluded from public listings and playback.
+     */
+    public function scopeHlsOnly(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q) {
+            $q->where('source_type', self::SOURCE_HLS)
+                ->orWhereNull('source_type');
+        });
+    }
+
     public function scopeFeatured(Builder $query): Builder
     {
         return $query->where('is_featured', true);

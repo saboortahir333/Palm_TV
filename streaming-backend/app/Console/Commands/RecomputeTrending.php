@@ -79,6 +79,7 @@ class RecomputeTrending extends Command
 
         Cache::forget(CatalogCache::TRENDING_KEY);
         Cache::forget(CatalogCache::HOME_GUEST_KEY);
+        app(\App\Services\Gateway\ClipsFeedService::class)->forgetGuest();
 
         $this->info("Updated trending_score on {$updated} videos.");
 

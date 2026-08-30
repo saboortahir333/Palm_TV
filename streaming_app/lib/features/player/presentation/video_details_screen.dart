@@ -4,10 +4,11 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../core/ads/ads_service.dart';
 import '../../../core/providers/user_data_provider.dart';
+import '../../../core/providers/watch_progress_provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../models/video_model.dart';
 import '../../home/provider/home_feed_provider.dart';
-import 'video_player_screen.dart';
+import '../playback_launcher.dart';
 import '../../downloads/presentation/download_controls.dart';
 import '../../ads/widgets/banner_ad_widget.dart';
 
@@ -94,6 +95,11 @@ class _VideoDetailsScreenState extends ConsumerState<VideoDetailsScreen> with Si
   @override
   Widget build(BuildContext context) {
     final isSeries = _video.videoType == 'series';
+    ref.watch(watchProgressProvider);
+    final titleProgress = ref
+        .read(watchProgressProvider.notifier)
+        .bestForVideo(_video.id);
+    final canResumeTitle = titleProgress?.isResumable == true;
 
     return Scaffold(
       backgroundColor: netflixBlack,
@@ -249,6 +255,25 @@ class _VideoDetailsScreenState extends ConsumerState<VideoDetailsScreen> with Si
                           _formatSeconds(_video.duration!),
                           style: const TextStyle(color: Colors.white70, fontSize: 14),
                         ),
+                      if (_video.isIndianContent) ...[
+                        const SizedBox(width: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.white24,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                          child: const Text(
+                            'IN',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(width: 12),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
@@ -278,17 +303,69 @@ class _VideoDetailsScreenState extends ConsumerState<VideoDetailsScreen> with Si
                       ),
                       onPressed: () {
                         Future<void> openPlayer() async {
+                          if (!_video.hasInAppPlayback) {
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'This title is not ready to stream yet. '
+                                  'Licensed episode URLs must be added in admin.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
                           if (_video.videoType == 'series' &&
                               _video.episodes.isNotEmpty) {
                             // Netflix behaviour: Play starts Episode 1 of Season 1
-                            final firstEp = _video.episodes
+                            // unless the user already has mid-series progress.
+                            final progressEntry = ref
+                                .read(watchProgressProvider.notifier)
+                                .bestForVideo(_video.id);
+                            final resumeEpisodeId = progressEntry?.episodeId;
+
+                            var targetEpisodes = _video.episodes
                                 .where((e) =>
                                     e.seasonNumber == _availableSeasons.first)
                                 .toList()
                               ..sort((a, b) =>
                                   a.episodeNumber.compareTo(b.episodeNumber));
-                            if (firstEp.isNotEmpty) {
-                              final ep = firstEp.first;
+
+                            if (resumeEpisodeId != null) {
+                              final match = _video.episodes
+                                  .where((e) => e.id == resumeEpisodeId)
+                                  .toList();
+                              if (match.isNotEmpty) {
+                                targetEpisodes = match;
+                              }
+                            }
+
+                            // Prefer an episode that actually has a stream URL.
+                            final playable = targetEpisodes
+                                .where((e) =>
+                                    e.videoUrl.trim().isNotEmpty ||
+                                    VideoModel.extractYoutubeVideoId(
+                                            e.videoUrl) !=
+                                        null)
+                                .toList();
+                            final pool =
+                                playable.isNotEmpty ? playable : targetEpisodes;
+
+                            if (pool.isNotEmpty) {
+                              final ep = pool.first;
+                              final yt = VideoModel.extractYoutubeVideoId(
+                                  ep.videoUrl);
+                              if (ep.videoUrl.trim().isEmpty && yt == null) {
+                                if (!mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'No in-app stream for this episode yet.',
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
                               final epVideo = VideoModel(
                                 id: ep.id,
                                 title:
@@ -302,27 +379,28 @@ class _VideoDetailsScreenState extends ConsumerState<VideoDetailsScreen> with Si
                                 duration: ep.duration,
                                 isFeatured: false,
                                 isActive: true,
+                                contentRegion: _video.contentRegion,
+                                contentLanguage: _video.contentLanguage,
                                 streams: [],
                               );
                               if (!mounted) return;
-                              await Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (context) => VideoPlayerScreen(
-                                    video: epVideo,
-                                    seriesVideoId: _video.id,
-                                    episodeId: ep.id,
-                                  ),
-                                ),
+                              await launchVideoPlayback(
+                                context,
+                                ref,
+                                video: epVideo,
+                                seriesVideoId: _video.id,
+                                episodeId: ep.id,
+                                showInterstitial: false,
                               );
                               return;
                             }
                           }
                           if (!mounted) return;
-                          await Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) =>
-                                  VideoPlayerScreen(video: _video),
-                            ),
+                          await launchVideoPlayback(
+                            context,
+                            ref,
+                            video: _video,
+                            showInterstitial: false,
                           );
                         }
 
@@ -332,13 +410,35 @@ class _VideoDetailsScreenState extends ConsumerState<VideoDetailsScreen> with Si
                           },
                         );
                       },
-                      icon: const Icon(Icons.play_arrow, size: 32),
-                      label: const Text(
-                        'Play',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                      icon: Icon(
+                        canResumeTitle
+                            ? Icons.play_arrow_rounded
+                            : Icons.play_arrow,
+                        size: 32,
+                      ),
+                      label: Text(
+                        canResumeTitle ? 'Continue' : 'Play',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
+                  if (canResumeTitle && titleProgress != null) ...[
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: LinearProgressIndicator(
+                        value: titleProgress.progressFraction.clamp(0.02, 1.0),
+                        minHeight: 3,
+                        backgroundColor: Colors.white24,
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          netflixRed,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   const Center(child: BannerAdWidget()),
                   const SizedBox(height: 12),
@@ -534,7 +634,16 @@ class _VideoDetailsScreenState extends ConsumerState<VideoDetailsScreen> with Si
           // Episodes List — filtered by selected season
           Expanded(
             child: episodes.isEmpty
-                ? const Center(child: Text('Episodes coming soon', style: TextStyle(color: Colors.white54)))
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'No episodes yet. Add licensed in-app stream URLs in admin.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white54),
+                      ),
+                    ),
+                  )
                 : Builder(builder: (context) {
                     final filtered = episodes
                         .where((e) => e.seasonNumber == _selectedSeason)
@@ -552,6 +661,20 @@ class _VideoDetailsScreenState extends ConsumerState<VideoDetailsScreen> with Si
                         return InkWell(
                           onTap: () {
                             Future<void> openEpisode() async {
+                              final yt = VideoModel.extractYoutubeVideoId(
+                                  episode.videoUrl);
+                              if (episode.videoUrl.trim().isEmpty &&
+                                  yt == null) {
+                                if (!mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'No in-app stream for this episode yet.',
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
                               final epVideo = VideoModel(
                                 id: episode.id,
                                 title:
@@ -565,23 +688,21 @@ class _VideoDetailsScreenState extends ConsumerState<VideoDetailsScreen> with Si
                                 duration: episode.duration,
                                 isFeatured: false,
                                 isActive: true,
+                                contentRegion: _video.contentRegion,
+                                contentLanguage: _video.contentLanguage,
                                 streams: [],
                               );
                               if (!mounted) return;
-                              await Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (context) => VideoPlayerScreen(
-                                    video: epVideo,
-                                    seriesVideoId: _video.id,
-                                    episodeId: episode.id,
-                                  ),
-                                ),
+                              await launchVideoPlayback(
+                                context,
+                                ref,
+                                video: epVideo,
+                                seriesVideoId: _video.id,
+                                episodeId: episode.id,
                               );
                             }
 
-                            AdsService.instance.showInterstitial(
-                              onDone: openEpisode,
-                            );
+                            openEpisode();
                           },
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 16.0),
@@ -638,6 +759,48 @@ class _VideoDetailsScreenState extends ConsumerState<VideoDetailsScreen> with Si
                                             border: Border.all(color: Colors.white, width: 1.5),
                                           ),
                                           child: const Icon(Icons.play_arrow, color: Colors.white, size: 24),
+                                        ),
+
+                                        // Continue-watching progress
+                                        Builder(
+                                          builder: (context) {
+                                            final epProgress = ref
+                                                .read(watchProgressProvider.notifier)
+                                                .entryFor(
+                                                  _video.id,
+                                                  episodeId: episode.id,
+                                                );
+                                            final fraction =
+                                                epProgress?.progressFraction ?? 0;
+                                            if (fraction <= 0.02 ||
+                                                fraction >= 0.95) {
+                                              return const SizedBox.shrink();
+                                            }
+                                            return Positioned(
+                                              left: 0,
+                                              right: 0,
+                                              bottom: 0,
+                                              child: SizedBox(
+                                                width: 140,
+                                                height: 3,
+                                                child: Stack(
+                                                  children: [
+                                                    Container(
+                                                      color: Colors.white
+                                                          .withValues(alpha: 0.28),
+                                                    ),
+                                                    FractionallySizedBox(
+                                                      widthFactor: fraction
+                                                          .clamp(0.02, 1.0),
+                                                      child: Container(
+                                                        color: netflixRed,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            );
+                                          },
                                         ),
                                       ],
                                     ),
@@ -875,6 +1038,8 @@ class _VideoDetailsScreenState extends ConsumerState<VideoDetailsScreen> with Si
       'duration': v.duration,
       'is_featured': v.isFeatured,
       'is_active': v.isActive,
+      'content_region': v.contentRegion,
+      'content_language': v.contentLanguage,
       'streams': const [],
     };
   }

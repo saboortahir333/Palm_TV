@@ -20,5 +20,10 @@ Schedule::command('palm:recompute-trending')->hourly();
 // Prune stale continue-watching rows (avoid DELETE on every API hit)
 Schedule::command('palm:prune-watch-history')->dailyAt('03:15');
 
+// Clips/reels: queue batched feed precompute (guest + N active users per tick)
+Schedule::command('palm:precompute-clips-feeds')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(8);
+
 // Run database backup daily at 2 AM
 Schedule::command('backup:run')->dailyAt('02:00');

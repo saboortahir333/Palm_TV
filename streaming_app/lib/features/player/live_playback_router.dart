@@ -5,15 +5,12 @@ import '../../../core/ads/ads_service.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/live_channel_service.dart';
+import '../../../core/subscription/subscription_access.dart';
 import '../../../models/live_channel_model.dart';
-import '../../../models/video_model.dart';
 import '../home/provider/home_feed_provider.dart';
-import 'presentation/video_player_screen.dart';
-import 'presentation/youtube_live_screen.dart';
+import 'presentation/live_tv_player_screen.dart';
 
-/// Routes a live channel to the correct player:
-/// - HLS → [VideoPlayerScreen] (media_kit + Netflix-style live chrome)
-/// - YouTube → [YoutubeLiveScreen] (in-app InAppWebView embed — stays in Palm TV)
+/// Routes a live channel to the ABR live player ([LiveTvPlayerScreen]).
 ///
 /// Listing rows never carry playable URLs — always fetch the playback descriptor.
 Future<void> openLiveChannel(
@@ -61,72 +58,46 @@ Future<void> _openLiveBySlug(
     final playback = result.playback;
 
     if (channel.requiresSubscription || playback == null) {
-      _showMessage(
-        context,
-        channel.requiresSubscription
-            ? 'This live channel requires a premium subscription.'
-            : 'This channel is temporarily unavailable.',
-      );
+      if (channel.requiresSubscription) {
+        await showPremiumRequiredSheet(
+          context,
+          message:
+              'This live channel requires a Palm TV subscription.',
+        );
+      } else {
+        _showMessage(
+          context,
+          'This channel is temporarily unavailable.',
+        );
+      }
       return;
     }
 
     if (playback.isYoutube) {
-      final videoId = playback.videoId;
-      if (videoId == null || videoId.isEmpty) {
-        _showMessage(context, 'No playable YouTube broadcast for this channel.');
-        return;
-      }
-      await AdsService.instance.showInterstitial(
-        onDone: () async {
-          if (!context.mounted) return;
-          await Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => YoutubeLiveScreen(
-                channel: channel,
-                videoId: videoId,
-              ),
-            ),
-          );
-        },
+      _showMessage(
+        context,
+        'This live channel is no longer available. Please choose another channel.',
       );
       return;
     }
 
     final url = playback.url;
     final playable = playback.playableUrls;
-    if (playable.isEmpty && (url == null || url.isEmpty)) {
+    if (playable.isEmpty &&
+        (url == null || url.isEmpty) &&
+        playback.abrManifests.isEmpty) {
       _showMessage(context, 'No playable stream URL for this channel.');
       return;
     }
-
-    final primary = playable.isNotEmpty ? playable.first : url!;
-
-    final liveVideo = VideoModel(
-      id: channel.id,
-      categoryId: 0,
-      title: channel.name,
-      description: channel.description ?? '',
-      thumbnailPath: channel.logoPath,
-      videoType: 'live',
-      videoUrl: primary,
-      duration: null,
-      isFeatured: channel.isFeatured,
-      isActive: channel.isActive,
-      streams: const [],
-    );
 
     await AdsService.instance.showInterstitial(
       onDone: () async {
         if (!context.mounted) return;
         await Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => VideoPlayerScreen(
-              video: liveVideo,
-              isLive: true,
-              liveChannel: channel,
-              liveFallbackUrls:
-                  playable.length > 1 ? playable.sublist(1) : const [],
-              suggestedMaxHeight: playback.suggestedMaxHeight,
+            builder: (_) => LiveTvPlayerScreen(
+              channel: channel,
+              playback: playback,
             ),
           ),
         );

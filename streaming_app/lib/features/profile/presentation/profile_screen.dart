@@ -6,6 +6,7 @@ import 'package:palm_tv/core/constants/app_strings.dart';
 import 'package:palm_tv/core/constants/theme_extension.dart';
 import 'package:palm_tv/core/models/video_quality_preference.dart';
 import 'package:palm_tv/core/providers/auth_provider.dart';
+import 'package:palm_tv/core/providers/subscription_provider.dart';
 import 'package:palm_tv/core/providers/theme_provider.dart';
 import 'package:palm_tv/core/providers/user_data_provider.dart';
 import 'package:palm_tv/core/providers/video_quality_provider.dart';
@@ -14,6 +15,8 @@ import 'package:palm_tv/features/auth/presentation/login_screen.dart';
 import 'package:palm_tv/features/player/live_playback_router.dart';
 import 'package:palm_tv/features/player/presentation/video_details_screen.dart';
 import 'package:palm_tv/features/shared/widgets/channel_tile.dart';
+import 'package:palm_tv/core/subscription/subscription_access.dart';
+import 'package:palm_tv/features/subscription/presentation/subscription_screen.dart';
 import 'package:palm_tv/models/live_channel_model.dart';
 import 'package:palm_tv/models/video_model.dart';
 import 'package:palm_tv/models/watch_history_model.dart';
@@ -151,31 +154,56 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         ),
                       ),
                       SizedBox(height: 16),
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryAccent.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppColors.primaryAccent.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.star_rounded, color: AppColors.primaryAccent, size: 16),
-                            SizedBox(width: 6),
-                            Text(
-                              'Premium Member',
-                              style: TextStyle(
-                                color: AppColors.primaryAccent,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
+                      Consumer(
+                        builder: (context, ref, _) {
+                          final sub = ref.watch(subscriptionProvider);
+                          final label = sub.entitlement.badgeLabel;
+                          final active = sub.entitlement.isActive;
+                          return Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: (active
+                                      ? AppColors.primaryAccent
+                                      : context.textTertiary)
+                                  .withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: (active
+                                        ? AppColors.primaryAccent
+                                        : context.textTertiary)
+                                    .withValues(alpha: 0.3),
                               ),
                             ),
-                          ],
-                        ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  active
+                                      ? Icons.star_rounded
+                                      : Icons.lock_outline_rounded,
+                                  color: active
+                                      ? AppColors.primaryAccent
+                                      : context.textTertiary,
+                                  size: 16,
+                                ),
+                                SizedBox(width: 6),
+                                Text(
+                                  label,
+                                  style: TextStyle(
+                                    color: active
+                                        ? AppColors.primaryAccent
+                                        : context.textSecondary,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -183,6 +211,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                 // Settings sections
                 _buildSectionTitle(AppStrings.settings),
+
+                _buildSettingTile(
+                  icon: Icons.workspace_premium_rounded,
+                  title: 'Subscription',
+                  subtitle: ref.watch(subscriptionProvider).entitlement.isActive
+                      ? ref.watch(subscriptionProvider).entitlement.badgeLabel
+                      : 'Unlock 1080p & ad-free Live TV',
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const SubscriptionScreen(),
+                      ),
+                    );
+                  },
+                ),
 
                 // Dark mode toggle
                 _buildSettingTile(
@@ -205,7 +248,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 _buildSettingTile(
                   icon: Icons.hd_rounded,
                   title: AppStrings.qualityPreference,
-                  subtitle: ref.watch(videoQualityProvider).label,
+                  subtitle: ref.watch(effectiveVideoQualityProvider).label,
                   onTap: () => _showQualityPicker(context),
                 ),
 
@@ -274,6 +317,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<void> _showQualityPicker(BuildContext context) async {
     final current = ref.read(videoQualityProvider);
+    final maxCap = ref.read(subscriptionProvider).maxHeightCap;
+    final isSubscribed = ref.read(subscriptionProvider).isSubscribed;
+    final entitlement = ref.read(subscriptionProvider).entitlement;
+    final planQuality = entitlement.maxQuality;
+    final planName = entitlement.planName;
 
     final selected = await showModalBottomSheet<VideoQualityPreference>(
       context: context,
@@ -305,7 +353,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
                   child: Text(
-                    'Applies to VOD, downloads, and Live TV (HLS) on this device. VOD Auto uses the highest available quality up to 1080p. Live Auto starts at 360p for weak networks. YouTube Live uses YouTube’s own quality controls.',
+                    isSubscribed
+                        ? 'Your plan allows up to $planQuality. '
+                            'VOD Auto uses the highest available rung within that cap.'
+                        : 'Free accounts are capped at 480p. Subscribe for 720p / 1080p.',
                     style: TextStyle(
                       color: context.textSecondary,
                       fontSize: 13,
@@ -318,24 +369,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     itemCount: VideoQualityPreference.selectable.length,
                     itemBuilder: (_, index) {
                       final q = VideoQualityPreference.selectable[index];
-                      final isSelected = q == current;
-                      return ListTile(
-                        title: Text(
-                          q.label,
-                          style: TextStyle(
-                            color: context.textPrimary,
-                            fontWeight: isSelected
-                                ? FontWeight.bold
-                                : FontWeight.w500,
-                          ),
-                        ),
-                        trailing: isSelected
-                            ? Icon(
-                                Icons.check_rounded,
-                                color: AppColors.primaryAccent,
-                              )
-                            : null,
-                        onTap: () => Navigator.of(sheetContext).pop(q),
+                      return SubscriptionQualityTile(
+                        quality: q,
+                        maxHeightCap: maxCap,
+                        planMaxQuality: planQuality,
+                        planName: planName,
+                        isSelected: q == current,
+                        onSelectUnlocked: () => Navigator.of(sheetContext).pop(q),
+                        onLockedTap: () {
+                          Navigator.of(sheetContext).pop();
+                          showQualityUpgradeDialog(
+                            context,
+                            requestedQuality: q,
+                            planMaxQuality: planQuality,
+                            planName: planName,
+                          );
+                        },
                       );
                     },
                   ),
@@ -349,6 +398,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
 
     if (selected == null || !mounted) return;
+    if (qualityExceedsPlan(selected, maxCap)) return;
     await ref.read(videoQualityProvider.notifier).setQuality(selected);
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);

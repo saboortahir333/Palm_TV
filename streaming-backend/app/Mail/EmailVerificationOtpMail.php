@@ -29,6 +29,7 @@ class EmailVerificationOtpMail extends Mailable
     {
         return new Content(
             html: 'emails.email-verification-otp',
+            text: 'emails.email-verification-otp-text',
             with: [
                 'otp' => $this->otp,
                 'userName' => $this->userName,

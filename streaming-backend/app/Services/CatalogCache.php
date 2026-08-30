@@ -16,6 +16,7 @@ class CatalogCache
     public const LIVE_HOME_KEY = 'palm:catalog:live:home';
     public const LIVE_CHANNELS_KEY = 'palm:catalog:live:channels';
     public const LIVE_HOME_ROW_KEY = 'palm:catalog:live:home:row';
+    public const ADS_CONFIG_KEY = 'palm:catalog:ads-config';
 
     public const HOME_TTL_SECONDS = 180;      // 3 min
     public const BANNERS_TTL_SECONDS = 300;   // 5 min
@@ -23,25 +24,38 @@ class CatalogCache
     public const TRENDING_TTL_SECONDS = 900;  // 15 min
     public const SEARCH_TTL_SECONDS = 120;
     public const LIVE_TTL_SECONDS = 120;      // Live line-ups change more often
+    public const RELATED_TTL_SECONDS = 300;   // 5 min
+    public const ADS_TTL_SECONDS = 3600;      // 1 hour
+    public const EPG_TTL_SECONDS = 120;
 
     public static function videoKey(int|string $id): string
     {
         return "palm:catalog:video:{$id}";
     }
 
+    public static function relatedKey(int|string $id): string
+    {
+        return "palm:catalog:video:{$id}:related";
+    }
+
     public static function searchKey(string $query): string
     {
-        return 'palm:catalog:search:' . md5(mb_strtolower(trim($query)));
+        return 'palm:catalog:search:'.md5(mb_strtolower(trim($query)));
     }
 
     public static function categoryKey(string $slug): string
     {
-        return 'palm:catalog:category:' . md5(mb_strtolower(trim($slug)));
+        return 'palm:catalog:category:'.md5(mb_strtolower(trim($slug)));
     }
 
     public static function liveChannelKey(string $slug): string
     {
-        return 'palm:catalog:live:channel:' . md5(mb_strtolower(trim($slug)));
+        return 'palm:catalog:live:channel:'.md5(mb_strtolower(trim($slug)));
+    }
+
+    public static function epgKey(string $slug, string $date): string
+    {
+        return 'palm:catalog:live:epg:'.md5(mb_strtolower(trim($slug))).':'.$date;
     }
 
     /** Bust all shared catalog caches after admin edits. */
@@ -77,12 +91,18 @@ class CatalogCache
     public static function forgetVideo(int|string $id): void
     {
         Cache::forget(self::videoKey($id));
+        Cache::forget(self::relatedKey($id));
     }
 
     /** Admin / catalog edits that change discovery rows. */
     public static function forgetVideoAndCatalog(int|string $id): void
     {
-        Cache::forget(self::videoKey($id));
+        self::forgetVideo($id);
         self::flushCatalog();
+    }
+
+    public static function forgetAdsConfig(): void
+    {
+        Cache::forget(self::ADS_CONFIG_KEY);
     }
 }

@@ -4,10 +4,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:palm_tv/core/constants/theme_extension.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/providers/watch_progress_provider.dart';
 import '../../../core/services/download_service.dart';
 import '../../../models/video_model.dart';
 import '../../ads/widgets/banner_ad_widget.dart';
-import '../../player/presentation/video_player_screen.dart';
+import '../../player/playback_launcher.dart';
 import '../domain/download_model.dart';
 import '../provider/downloads_provider.dart';
 import 'download_controls.dart';
@@ -101,7 +102,7 @@ class _DownloadItemTile extends ConsumerWidget {
 
   const _DownloadItemTile({required this.download});
 
-  Future<void> _playVideo(BuildContext context) async {
+  Future<void> _playVideo(BuildContext context, WidgetRef ref) async {
     if (download.status != DownloadStatus.completed) return;
 
     final ok = await DownloadService.localFileIsPlayable(download.localPath);
@@ -123,13 +124,17 @@ class _DownloadItemTile extends ConsumerWidget {
       description: download.description ?? '',
       videoType: 'vod',
       videoUrl: DownloadService.filePlayUri(download.localPath),
+      duration: download.duration,
       isFeatured: false,
       isActive: true,
       streams: const [],
     );
 
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (context) => VideoPlayerScreen(video: video)),
+    await launchVideoPlayback(
+      context,
+      ref,
+      video: video,
+      showInterstitial: false,
     );
   }
 
@@ -155,9 +160,13 @@ class _DownloadItemTile extends ConsumerWidget {
     final bool isDownloading = download.status == DownloadStatus.downloading;
     final bool isPaused = download.status == DownloadStatus.paused;
     final bool isActive = isDownloading || isPaused;
+    ref.watch(watchProgressProvider);
+    final watchFraction = ref
+        .read(watchProgressProvider.notifier)
+        .progressFractionFor(download.videoId);
 
     return InkWell(
-      onTap: isCompleted ? () => _playVideo(context) : null,
+      onTap: isCompleted ? () => _playVideo(context, ref) : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Row(
@@ -194,6 +203,28 @@ class _DownloadItemTile extends ConsumerWidget {
                             color: Colors.white,
                             size: 28,
                           ),
+                        ),
+                      ),
+                    ),
+                  if (isCompleted &&
+                      watchFraction > 0.02 &&
+                      watchFraction < 0.95)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: SizedBox(
+                        height: 3,
+                        child: Stack(
+                          children: [
+                            Container(
+                              color: Colors.white.withValues(alpha: 0.28),
+                            ),
+                            FractionallySizedBox(
+                              widthFactor: watchFraction.clamp(0.02, 1.0),
+                              child: Container(color: AppColors.accentRed),
+                            ),
+                          ],
                         ),
                       ),
                     ),

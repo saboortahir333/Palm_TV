@@ -16,8 +16,8 @@ class HlsQualityResolver {
       : _dio = dio ??
             Dio(
               BaseOptions(
-                connectTimeout: Duration(seconds: liveTimeouts ? 8 : 12),
-                receiveTimeout: Duration(seconds: liveTimeouts ? 12 : 20),
+                connectTimeout: Duration(seconds: liveTimeouts ? 18 : 12),
+                receiveTimeout: Duration(seconds: liveTimeouts ? 28 : 20),
                 followRedirects: true,
                 responseType: ResponseType.plain,
                 headers: const {
@@ -43,6 +43,14 @@ class HlsQualityResolver {
     int? maxHeightCap,
   }) async {
     if (playUrl.isEmpty) return playUrl;
+
+    // VOD Auto: skip pre-fetch variant pin — opening the master lets mpv ABR
+    // start immediately (Premium / fast networks). Explicit picks still pin.
+    if (!isLive &&
+        preference == VideoQualityPreference.auto &&
+        ApiEndpoints.isHlsUrl(playUrl)) {
+      return playUrl;
+    }
 
     final target = preference.effectiveTargetHeight(
       isLive: isLive,
@@ -112,7 +120,7 @@ class HlsQualityResolver {
     required bool preferLowest,
   }) async {
     Object? lastError;
-    for (var attempt = 0; attempt < (isLive ? 2 : 1); attempt++) {
+    for (var attempt = 0; attempt < (isLive ? 3 : 1); attempt++) {
       try {
         final body = await _fetchText(url);
         if (!body.contains('#EXT-X-STREAM-INF')) {
@@ -131,8 +139,8 @@ class HlsQualityResolver {
             url;
       } catch (e) {
         lastError = e;
-        if (!isLive || attempt == 1) break;
-        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (!isLive || attempt == 2) break;
+        await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
       }
     }
 

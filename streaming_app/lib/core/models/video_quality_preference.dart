@@ -56,14 +56,83 @@ enum VideoQualityPreference {
   }
 
   /// Effective height cap for playback.
+  ///
+  /// [maxHeightCap] is used for live recovery step-downs (and similar).
+  /// Do **not** pass the API `suggested_max_height` here for explicit
+  /// Profile qualities — use [initialLiveHeightCap] when starting playback.
   int effectiveTargetHeight({required bool isLive, int? maxHeightCap}) {
     final base = isLive ? targetHeightForLive : targetHeight;
     if (maxHeightCap == null || maxHeightCap <= 0) return base;
     return base < maxHeightCap ? base : maxHeightCap;
   }
 
+  /// Height when opening Live (or applying Profile quality to Live).
+  ///
+  /// API `suggested_max_height` soft-caps **Auto only** (data-saver start).
+  /// Explicit Profile picks (360p / 720p / 1080p) are honored as-is — matching
+  /// VOD behavior. YouTube Live ignores this entirely (YouTube UI controls).
+  int initialLiveHeightCap({int? suggestedMaxHeight}) {
+    if (this != VideoQualityPreference.auto) {
+      return targetHeight;
+    }
+    final base = targetHeightForLive;
+    if (suggestedMaxHeight == null || suggestedMaxHeight <= 0) return base;
+    return base < suggestedMaxHeight ? base : suggestedMaxHeight;
+  }
+
+  /// True when the user picked a fixed rung (not Auto) for Live/VOD.
+  bool get isExplicitQuality => this != VideoQualityPreference.auto;
+
+  /// Height cap for the server's live ABR ladder (null = uncapped ladder).
+  ///
+  /// This is a *ceiling*, not a pin: the player still adapts freely below it,
+  /// which is what keeps live TV watchable on a weak connection. Low picks map
+  /// to the 480p ladder because that is the smallest cap the backend publishes.
+  int? get liveLadderCapHeight {
+    switch (this) {
+      case VideoQualityPreference.auto:
+        return null;
+      case VideoQualityPreference.p140:
+      case VideoQualityPreference.p240:
+      case VideoQualityPreference.p360:
+      case VideoQualityPreference.p480:
+        return 480;
+      case VideoQualityPreference.p720:
+        return 720;
+      case VideoQualityPreference.p1080:
+        return 1080;
+    }
+  }
+
+  /// Soft floor when the network struggles — keeps 720/1080 watchable without
+  /// crashing to 240p immediately. User's [targetHeight] is still the start cap.
+  int liveRecoveryFloorHeight({Map<int, int>? serverFloors}) {
+    if (serverFloors != null && serverFloors.containsKey(targetHeight)) {
+      return serverFloors[targetHeight]!;
+    }
+
+    switch (this) {
+      case VideoQualityPreference.p1080:
+        return 480;
+      case VideoQualityPreference.p720:
+        return 360;
+      case VideoQualityPreference.p480:
+        return 240;
+      case VideoQualityPreference.p360:
+      case VideoQualityPreference.p240:
+      case VideoQualityPreference.p140:
+        return targetHeight;
+      case VideoQualityPreference.auto:
+        return 140;
+    }
+  }
+
   /// Next lower rung used when live playback stalls (null = already at floor).
-  VideoQualityPreference? get nextLowerLiveStep {
+  /// Returns null when [currentHeight] is at or below [liveRecoveryFloorHeight].
+  VideoQualityPreference? nextLowerLiveStepFrom(int currentHeight) {
+    final floor = liveRecoveryFloorHeight();
+    if (currentHeight <= floor) return null;
+
     const ladder = [
       VideoQualityPreference.p1080,
       VideoQualityPreference.p720,
@@ -72,17 +141,25 @@ enum VideoQualityPreference {
       VideoQualityPreference.p240,
       VideoQualityPreference.p140,
     ];
-    final h = targetHeightForLive;
     for (final step in ladder) {
-      if (step.targetHeight < h) return step;
+      if (step.targetHeight < currentHeight &&
+          step.targetHeight >= floor) {
+        return step;
+      }
     }
     return null;
+  }
+
+  /// Next lower rung used when live playback stalls (null = already at floor).
+  /// Prefer [nextLowerLiveStepFrom] when stepping from a dynamic cap.
+  VideoQualityPreference? get nextLowerLiveStep {
+    return nextLowerLiveStepFrom(targetHeightForLive);
   }
 
   /// Label shown in the Live quality sheet (Auto is data-saver oriented).
   String get liveLabel {
     if (this == VideoQualityPreference.auto) {
-      return 'Auto (starts at 360p)';
+      return 'Auto (adapts for connection)';
     }
     return label;
   }

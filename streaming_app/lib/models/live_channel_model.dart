@@ -1,4 +1,5 @@
 import '../core/constants/api_endpoints.dart';
+import '../core/models/live_playback_hints.dart';
 
 /// Live TV channel listing / playback DTO.
 ///
@@ -126,6 +127,14 @@ class LivePlaybackDescriptor {
   final String? videoId;
   final String? channelId;
   final int? suggestedMaxHeight;
+  final LivePlaybackHints playbackHints;
+
+  /// Signed capped-ladder master playlists keyed by quality cap
+  /// (`auto`, `480`, `720`, `1080`).
+  ///
+  /// These keep the full ladder under the cap so the player's own ABR can move
+  /// between renditions mid-stream instead of stalling on a pinned variant.
+  final Map<String, String> abrManifests;
 
   const LivePlaybackDescriptor({
     required this.type,
@@ -135,10 +144,24 @@ class LivePlaybackDescriptor {
     this.videoId,
     this.channelId,
     this.suggestedMaxHeight,
+    this.playbackHints = const LivePlaybackHints(),
+    this.abrManifests = const {},
   });
 
   bool get isYoutube => type == 'youtube';
   bool get isHls => type == 'hls';
+
+  /// Ladder URL for a height cap, falling back to the uncapped ladder and then
+  /// the raw upstream URL so playback still works against an older backend.
+  String? abrManifestFor(int? maxHeight) {
+    if (abrManifests.isEmpty) return null;
+    if (maxHeight != null && maxHeight > 0) {
+      final exact = abrManifests[maxHeight.toString()];
+      if (exact != null && exact.isNotEmpty) return exact;
+    }
+    final auto = abrManifests['auto'];
+    return (auto != null && auto.isNotEmpty) ? auto : null;
+  }
 
   /// Primary + ordered backups for live HLS failover.
   List<String> get playableUrls {
@@ -165,6 +188,22 @@ class LivePlaybackDescriptor {
       suggestedMaxHeight: json['suggested_max_height'] is int
           ? json['suggested_max_height'] as int
           : int.tryParse(json['suggested_max_height']?.toString() ?? ''),
+      playbackHints: LivePlaybackHints.fromJson(
+        json['playback_hints'] is Map<String, dynamic>
+            ? json['playback_hints'] as Map<String, dynamic>
+            : null,
+      ),
+      abrManifests: _parseAbrManifests(json['abr_manifests']),
     );
+  }
+
+  static Map<String, String> _parseAbrManifests(dynamic raw) {
+    if (raw is! Map) return const {};
+    final parsed = <String, String>{};
+    raw.forEach((key, value) {
+      final url = value?.toString() ?? '';
+      if (url.isNotEmpty) parsed[key.toString()] = url;
+    });
+    return parsed;
   }
 }

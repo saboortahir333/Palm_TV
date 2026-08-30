@@ -70,4 +70,8 @@ flutter {
 dependencies {
     // Required for flutter_local_notifications (core library desugaring for Java 8+ APIs on Android < 26)
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+
+    // Google Play policy: Billing Library 8.0.0+ (Aug 2026). in_app_purchase_android 0.5.x
+    // already depends on billing 8.x; this pins the resolved version for the whole app.
+    implementation("com.android.billingclient:billing:8.0.0")
 }

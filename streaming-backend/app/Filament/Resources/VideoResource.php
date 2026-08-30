@@ -40,18 +40,44 @@ class VideoResource extends Resource
                                 'live' => 'Live Stream URL',
                             ])
                             ->required()
-                            ->default('vod'),
+                            ->default('vod')
+                            ->helperText('For Series / Show, add licensed episode stream URLs under the Episodes tab.'),
 
                         Forms\Components\TextInput::make('video_url')
                             ->label('Video Source Link / Path')
-                            ->required()
                             ->maxLength(2048)
-                            ->helperText('Use a full https:// URL (recommended) or a storage-relative path.'),
+                            ->helperText('Movies/clips: https HLS/MP4 or storage path. Series: leave blank or set first episode. Episodes may use official YouTube watch URLs for in-app embed.'),
 
                         Forms\Components\Select::make('category_id')
                             ->relationship('category', 'name')
                             ->searchable()
                             ->preload(),
+
+                        Forms\Components\Select::make('content_region')
+                            ->label('Content region')
+                            ->options([
+                                'IN' => 'India (IN)',
+                                'NG' => 'Nigeria (NG)',
+                                'US' => 'United States (US)',
+                                'GB' => 'United Kingdom (GB)',
+                            ])
+                            ->searchable()
+                            ->nullable(),
+
+                        Forms\Components\Select::make('content_language')
+                            ->label('Content language')
+                            ->options([
+                                'hi' => 'Hindi (hi)',
+                                'en' => 'English (en)',
+                                'ta' => 'Tamil (ta)',
+                                'te' => 'Telugu (te)',
+                                'ml' => 'Malayalam (ml)',
+                                'kn' => 'Kannada (kn)',
+                                'bn' => 'Bengali (bn)',
+                                'mr' => 'Marathi (mr)',
+                            ])
+                            ->searchable()
+                            ->nullable(),
 
                         Forms\Components\TextInput::make('duration')
                             ->label('Duration (In Seconds)')
@@ -101,6 +127,15 @@ class VideoResource extends Resource
                         'live' => 'success',
                         default => 'gray',
                     }),
+
+                Tables\Columns\TextColumn::make('content_region')
+                    ->label('Region')
+                    ->badge()
+                    ->toggleable(),
+
+                Tables\Columns\TextColumn::make('content_language')
+                    ->label('Lang')
+                    ->toggleable(),
                 
                 Tables\Columns\TextColumn::make('category.name')
                     ->searchable(),
@@ -117,7 +152,21 @@ class VideoResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
-                // Add table filters here if needed later
+                Tables\Filters\SelectFilter::make('video_type')
+                    ->options([
+                        'vod' => 'Movie',
+                        'series' => 'Series / Show',
+                        'clip' => 'Clip',
+                        'live' => 'Live',
+                    ]),
+                Tables\Filters\SelectFilter::make('content_region')
+                    ->label('Region')
+                    ->options([
+                        'IN' => 'India',
+                        'NG' => 'Nigeria',
+                        'US' => 'United States',
+                        'GB' => 'United Kingdom',
+                    ]),
             ])
             ->actions([
                 Tables\Actions\EditAction::make(),

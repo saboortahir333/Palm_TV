@@ -15,6 +15,10 @@ class Payment extends Model
         'amount',
         'status',
         'transaction_id',
+        'purchase_token',
+        'play_product_id',
+        'play_order_id',
+        'platform',
     ];
 
     public function user()

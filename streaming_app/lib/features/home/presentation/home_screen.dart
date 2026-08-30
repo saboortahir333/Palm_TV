@@ -17,8 +17,11 @@ import '../../navigation/provider/nav_provider.dart';
 import '../../notifications/presentation/notifications_screen.dart';
 import '../../notifications/provider/notifications_provider.dart';
 import '../../ads/widgets/banner_ad_widget.dart';
+import '../../../core/providers/watch_progress_provider.dart';
 import 'home_feed_state.dart';
 import '../../../models/live_channel_model.dart';
+import '../../../models/video_model.dart';
+import '../../../models/category_model.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -34,7 +37,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// null = All live categories.
   String? _selectedLiveCategory;
 
-  final List<String> _genres = ['Shows', 'Movies', 'New & Hot'];
+  final List<String> _genres = ['All', 'Shows', 'Movies', 'New & Hot'];
 
   @override
   void initState() {
@@ -152,32 +155,73 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   Widget _buildBody(HomeFeedState feedState) {
-    // Prefer real featured content so Play / My List can open the video
+    // Rebuild rows when continue-watching progress changes.
+    ref.watch(watchProgressProvider);
+    final progressNotifier = ref.read(watchProgressProvider.notifier);
+
+    final filteredFeatured =
+        _filterVideos(feedState.featuredVideos, _selectedGenre, feedState.categories);
+    final filteredCategories =
+        _filterCategories(feedState.categories, _selectedGenre);
+
+    // Hero carousel: prefer genre-matched featured titles, but never hide the
+    // hero entirely when the default "Shows" chip excludes the only featured VOD.
+    final genreFeatured =
+        _filterVideos(feedState.featuredVideos, _selectedGenre, feedState.categories);
+    final heroFeatured = genreFeatured.isNotEmpty
+        ? genreFeatured
+        : feedState.featuredVideos;
+
+    final liveBannerChannels = feedState.liveChannels
+        .where((c) => c.isActive)
+        .toList()
+      ..sort((a, b) {
+        if (a.isFeatured == b.isFeatured) return a.name.compareTo(b.name);
+        return a.isFeatured ? -1 : 1;
+      });
+
     final List<BannerItem> showcaseBanners = [
-      ...feedState.featuredVideos.map<BannerItem>((video) => BannerItem(
+      // Filament CMS banners first when configured.
+      ...feedState.banners
+          .where((b) => (b.imageUrl).trim().isNotEmpty)
+          .map<BannerItem>((b) => BannerItem(
+                imageUrl: b.imageUrl,
+                title: b.title,
+                video: b.video,
+              )),
+      ...heroFeatured.map<BannerItem>((video) => BannerItem(
             imageUrl: video.thumbnailPath ?? '',
             title: video.title,
             subtitle: video.description,
             video: video,
           )),
-      ...feedState.banners.map<BannerItem>((b) => BannerItem(
-            imageUrl: b.imageUrl,
-            title: b.title,
-            video: b.video,
+      ...liveBannerChannels.take(10).map<BannerItem>((channel) => BannerItem(
+            imageUrl: _liveChannelBannerImage(channel),
+            title: channel.name,
+            subtitle: channel.currentProgram ??
+                channel.description ??
+                'Live TV • ${channel.category}',
+            genre: 'Live TV',
+            liveChannel: channel,
           )),
     ];
 
-    if (showcaseBanners.isEmpty) {
-      showcaseBanners.addAll([
-        BannerItem(
-          imageUrl:
-              'https://static.tvmaze.com/uploads/images/original_untouched/218/547436.jpg',
-          title: 'House of the Dragon',
-          subtitle: '2022 · Fantasy · HBO',
-          genre: 'Fantasy',
-        ),
-      ]);
-    }
+    // Deduplicate featured VOD + live rows so the hero does not repeat.
+    final seenVideoIds = <int>{};
+    final seenLiveIds = <int>{};
+    showcaseBanners.removeWhere((b) {
+      final liveId = b.liveChannel?.id;
+      if (liveId != null && liveId > 0) {
+        if (seenLiveIds.contains(liveId)) return true;
+        seenLiveIds.add(liveId);
+        return false;
+      }
+      final id = b.video?.id;
+      if (id == null || id <= 0) return false;
+      if (seenVideoIds.contains(id)) return true;
+      seenVideoIds.add(id);
+      return false;
+    });
 
     return RefreshIndicator(
       color: AppColors.primaryAccent,
@@ -190,48 +234,60 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // ── Cinematic banner (full-bleed hero) ───────────────────────
-            BannerCarousel(
-              banners: showcaseBanners,
-              onPlay: (banner) {
-                final video = banner.video;
-                if (video == null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Video not available')),
+            if (showcaseBanners.isNotEmpty)
+              BannerCarousel(
+                banners: showcaseBanners,
+                onPlay: (banner) {
+                  final live = banner.liveChannel;
+                  if (live != null) {
+                    openLiveChannel(context, ref, live);
+                    return;
+                  }
+                  final video = banner.video;
+                  if (video == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Video not available')),
+                    );
+                    return;
+                  }
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => VideoDetailsScreen(video: video),
+                    ),
                   );
-                  return;
-                }
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (context) => VideoDetailsScreen(video: video),
-                  ),
-                );
-              },
-              onMyList: (banner) async {
-                final video = banner.video;
-                if (video == null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Add a video to use My List')),
-                  );
-                  return;
-                }
-                try {
-                  await ref.read(mediaServiceProvider).toggleFavorite(
-                        videoId: video.id,
-                      );
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Updated My List')),
-                  );
-                } catch (e) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Could not update My List')),
-                  );
-                }
-              },
-            ),
+                },
+                onMyList: (banner) async {
+                  if (banner.liveChannel != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Live channels use Watch Now')),
+                    );
+                    return;
+                  }
+                  final video = banner.video;
+                  if (video == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Add a video to use My List')),
+                    );
+                    return;
+                  }
+                  try {
+                    await ref.read(mediaServiceProvider).toggleFavorite(
+                          videoId: video.id,
+                        );
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Updated My List')),
+                    );
+                  } catch (e) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Could not update My List')),
+                    );
+                  }
+                },
+              ),
 
-            const SizedBox(height: 12),
+            if (showcaseBanners.isNotEmpty) const SizedBox(height: 12),
             const Center(child: BannerAdWidget()),
             const SizedBox(height: 16),
 
@@ -246,7 +302,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 itemBuilder: (context, index) {
                   final selected = _selectedGenre == index;
                   return GestureDetector(
-                    onTap: () => setState(() => _selectedGenre = index),
+                    onTap: () {
+                      if (_selectedGenre == index) return;
+                      setState(() => _selectedGenre = index);
+                      // Keep chips visible; jump content so the filter change is obvious.
+                      if (_scrollController.hasClients) {
+                        _scrollController.animateTo(
+                          0,
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOutCubic,
+                        );
+                      }
+                    },
                     child: Container(
                       margin: EdgeInsets.only(right: 8),
                       padding: EdgeInsets.symmetric(
@@ -289,28 +356,52 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
             if (feedState.liveChannels.isNotEmpty) const SizedBox(height: 24),
 
+            if (filteredFeatured.isEmpty &&
+                filteredCategories.isEmpty &&
+                feedState.liveChannels.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 32, 24, 48),
+                child: Center(
+                  child: Text(
+                    _emptyFilterMessage(_selectedGenre),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: context.textSecondary,
+                      fontSize: 15,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ),
+
             // ── Featured Videos ───────────────────────────────────────────
-            if (feedState.featuredVideos.isNotEmpty) ...[  
+            if (filteredFeatured.isNotEmpty) ...[  
               HorizontalScrollList(
                 title: AppStrings.featuredVideos,
-                children: feedState.featuredVideos
+                children: filteredFeatured
                     .map<Widget>(
-                      (video) => VideoCard(
-                        title: video.title,
-                        thumbnailUrl: video.thumbnailPath,
-                        isNew: true,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) =>
-                                  VideoDetailsScreen(video: video),
-                            ),
-                          );
-                        },
-                        duration: video.duration != null
-                            ? '${(video.duration! ~/ 60).toString().padLeft(2, '0')}:${(video.duration! % 60).toString().padLeft(2, '0')}'
-                            : null,
-                      ),
+                      (video) {
+                        final progress =
+                            progressNotifier.progressFractionFor(video.id);
+                        return VideoCard(
+                          title: video.title,
+                          thumbnailUrl: video.thumbnailPath,
+                          isNew: true,
+                          badgeLabel: _cardBadgeFor(video),
+                          watchProgress: progress > 0 ? progress : null,
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (context) =>
+                                    VideoDetailsScreen(video: video),
+                              ),
+                            );
+                          },
+                          duration: video.duration != null
+                              ? '${(video.duration! ~/ 60).toString().padLeft(2, '0')}:${(video.duration! % 60).toString().padLeft(2, '0')}'
+                              : null,
+                        );
+                      },
                     )
                     .toList(),
               ),
@@ -318,7 +409,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             ],
 
             // ── Category Sections ─────────────────────────────────────────
-            ...feedState.categories.map<Widget>((category) {
+            ...filteredCategories.map<Widget>((category) {
               if (category.videos.isEmpty) return SizedBox.shrink();
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -327,21 +418,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     title: category.name,
                     children: category.videos
                         .map<Widget>(
-                          (video) => VideoCard(
-                            title: video.title,
-                            thumbnailUrl: video.thumbnailPath,
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (context) =>
-                                      VideoDetailsScreen(video: video),
-                                ),
-                              );
-                            },
-                            duration: video.duration != null
-                                ? '${(video.duration! ~/ 60).toString().padLeft(2, '0')}:${(video.duration! % 60).toString().padLeft(2, '0')}'
-                                : null,
-                          ),
+                          (video) {
+                            final progress =
+                                progressNotifier.progressFractionFor(video.id);
+                            return VideoCard(
+                              title: video.title,
+                              thumbnailUrl: video.thumbnailPath,
+                              badgeLabel: _cardBadgeFor(video),
+                              watchProgress: progress > 0 ? progress : null,
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (context) =>
+                                        VideoDetailsScreen(video: video),
+                                  ),
+                                );
+                              },
+                              duration: video.duration != null
+                                  ? '${(video.duration! ~/ 60).toString().padLeft(2, '0')}:${(video.duration! % 60).toString().padLeft(2, '0')}'
+                                  : null,
+                            );
+                          },
                         )
                         .toList(),
                   ),
@@ -608,6 +705,233 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ),
       ),
     );
+  }
+
+  String _liveChannelBannerImage(LiveChannelModel channel) {
+    final logo = channel.logoPath?.trim();
+    if (logo != null && logo.isNotEmpty) return logo;
+
+    final ytId = channel.youtubeVideoId?.trim();
+    if (ytId != null && ytId.isNotEmpty) {
+      return 'https://i.ytimg.com/vi/$ytId/hqdefault.jpg';
+    }
+
+    return '';
+  }
+
+  List<VideoModel> _filterVideos(
+    List<VideoModel> videos,
+    int genreIndex,
+    List<CategoryModel> categories,
+  ) {
+    return [
+      for (final video in videos)
+        if (_matchesGenre(video, null, genreIndex, categories)) video,
+    ];
+  }
+
+  List<CategoryModel> _filterCategories(
+    List<CategoryModel> categories,
+    int genreIndex,
+  ) {
+    final result = <CategoryModel>[];
+    for (final category in categories) {
+      if (_isClipCategory(category)) continue;
+
+      // Shows / Movies: keep whole matching rows (Netflix-style shelves).
+      // New & Hot: only featured titles inside each shelf.
+    switch (genreIndex) {
+        case 0: // All — every non-clip shelf
+          if (_isClipCategory(category)) continue;
+          if (category.videos.isEmpty) continue;
+          result.add(category);
+          break;
+        case 1: // Shows
+          if (!_categoryLooksLikeSeries(category)) continue;
+          if (category.videos.isEmpty) continue;
+          result.add(category);
+          break;
+        case 2: // Movies
+          if (!_categoryLooksLikeMovie(category)) continue;
+          final movies = [
+            for (final video in category.videos)
+              if (_isMovieVideo(video, categories)) video,
+          ];
+          if (movies.isEmpty) continue;
+          result.add(CategoryModel(
+            id: category.id,
+            name: category.name,
+            type: category.type,
+            videos: movies,
+          ));
+          break;
+        case 3: // New & Hot
+          final hot = [
+            for (final video in category.videos)
+              if (video.isFeatured && !_isClipVideo(video)) video,
+          ];
+          if (hot.isEmpty) continue;
+          result.add(CategoryModel(
+            id: category.id,
+            name: category.name,
+            type: category.type,
+            videos: hot,
+          ));
+          break;
+        default:
+          result.add(category);
+      }
+    }
+    return result;
+  }
+
+  bool _matchesGenre(
+    VideoModel video,
+    CategoryModel? category,
+    int genreIndex,
+    List<CategoryModel> categories,
+  ) {
+    if (_isClipVideo(video)) return false;
+
+    switch (genreIndex) {
+      case 0: // All
+        return !_isClipVideo(video);
+      case 1: // Shows — TV series / serials
+        if (category != null) return _categoryLooksLikeSeries(category);
+        return _isSeriesVideo(video, categories);
+      case 2: // Movies — single-title VOD, never series
+        if (category != null) {
+          return _categoryLooksLikeMovie(category) &&
+              _isMovieVideo(video, categories);
+        }
+        return _isMovieVideo(video, categories);
+      case 3: // New & Hot — featured catalog
+        return video.isFeatured;
+      default:
+        return true;
+    }
+  }
+
+  bool _isClipVideo(VideoModel video) {
+    final type = video.videoType.trim().toLowerCase();
+    return type == 'clip' || type == 'clips';
+  }
+
+  bool _isSeriesVideo(VideoModel video, List<CategoryModel> categories) {
+    if (video.isSeries) return true;
+    if (video.episodes.isNotEmpty) return true;
+    final type = video.videoType.trim().toLowerCase();
+    if (type == 'show' || type == 'shows' || type == 'tv') return true;
+
+    final categoryId = video.categoryId;
+    if (categoryId != null) {
+      for (final category in categories) {
+        if (category.id == categoryId && _categoryLooksLikeSeries(category)) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  bool _isMovieVideo(VideoModel video, List<CategoryModel> categories) {
+    if (_isSeriesVideo(video, categories) || _isClipVideo(video)) return false;
+    final type = video.videoType.trim().toLowerCase();
+    return type == 'vod' ||
+        type == 'movie' ||
+        type == 'movies' ||
+        type.isEmpty;
+  }
+
+  bool _isClipCategory(CategoryModel category) {
+    final type = category.type.trim().toLowerCase();
+    final name = category.name.trim().toLowerCase();
+    if (type == 'clip' || type == 'clips') return true;
+    return name == 'clips' || name.contains('clip');
+  }
+
+  bool _categoryLooksLikeSeries(CategoryModel category) {
+    final type = category.type.trim().toLowerCase();
+    final name = category.name.trim().toLowerCase();
+
+    if (type == 'series' ||
+        type == 'show' ||
+        type == 'shows' ||
+        type == 'tv') {
+      return true;
+    }
+    if (type == 'movie' || type == 'movies' || type == 'clip' || type == 'clips') {
+      // Name can still win when admin type is wrong (e.g. "Indian TV Shows").
+      if (_nameImpliesSeries(name)) return true;
+      return false;
+    }
+    if (_nameImpliesSeries(name)) return true;
+    if (_nameImpliesMovie(name)) return false;
+
+    // Infer from members when type/name are ambiguous.
+    if (category.videos.isEmpty) return false;
+    final seriesCount =
+        category.videos.where((v) => _isSeriesVideo(v, [category])).length;
+    return seriesCount > category.videos.length / 2;
+  }
+
+  bool _categoryLooksLikeMovie(CategoryModel category) {
+    if (_isClipCategory(category)) return false;
+    if (_categoryLooksLikeSeries(category)) return false;
+
+    final type = category.type.trim().toLowerCase();
+    final name = category.name.trim().toLowerCase();
+
+    if (type == 'movie' || type == 'movies' || type == 'vod') return true;
+    if (_nameImpliesMovie(name)) return true;
+
+    if (category.videos.isEmpty) return false;
+    final movieCount =
+        category.videos.where((v) => _isMovieVideo(v, [category])).length;
+    return movieCount > 0;
+  }
+
+  bool _nameImpliesSeries(String name) {
+    if (name.isEmpty) return false;
+    return name.contains('series') ||
+        name.contains('shows') ||
+        name.contains(' show') ||
+        name.startsWith('show ') ||
+        name.contains('serial') ||
+        name.contains('indian tv') ||
+        name.contains(' tv') ||
+        name.startsWith('tv ') ||
+        name.endsWith(' tv') ||
+        name == 'tv';
+  }
+
+  bool _nameImpliesMovie(String name) {
+    if (name.isEmpty) return false;
+    return name.contains('movie') ||
+        name.contains('film') ||
+        name.contains('cinema');
+  }
+
+  String _emptyFilterMessage(int genreIndex) {
+    switch (genreIndex) {
+      case 0:
+        return 'No movies or shows here yet.\nCheck back soon for new titles.';
+      case 1:
+        return 'No TV shows here yet.\nCheck back soon for series and serials.';
+      case 2:
+        return 'No movies here yet.\nNew titles will appear in this tab.';
+      case 3:
+        return 'Nothing new & hot right now.\nFeatured titles will show up here.';
+      default:
+        return 'No content available for this filter.';
+    }
+  }
+
+  String? _cardBadgeFor(VideoModel video) {
+    if (video.isSeries) return 'SERIES';
+    if (video.isIndianContent) return 'IN';
+    return null;
   }
 }
 

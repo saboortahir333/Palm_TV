@@ -84,7 +84,7 @@ class DownloadsNotifier extends StateNotifier<List<DownloadModel>> {
       duration: duration,
       networkUrl: networkUrl,
       streams: streams,
-      quality: _ref.read(videoQualityProvider),
+      quality: _ref.read(effectiveVideoQualityProvider),
     );
   }
 

@@ -46,35 +46,22 @@ class LiveChannelResource extends Resource
                             ->label('Category')
                             ->maxLength(255),
 
-                        Forms\Components\Select::make('source_type')
-                            ->label('Source Type')
-                            ->options(LiveChannel::SOURCE_TYPES)
+                        Forms\Components\Hidden::make('source_type')
                             ->default(LiveChannel::SOURCE_HLS)
-                            ->required()
-                            ->live()
-                            ->helperText('YouTube channels play in the official YouTube player. Never paste a stream URL extracted from YouTube — it breaks their Terms of Service.'),
+                            ->dehydrated(true),
+
+                        Forms\Components\Placeholder::make('source_type_note')
+                            ->label('Source Type')
+                            ->content('HLS (.m3u8) — official public linear streams only. YouTube Live is not supported.')
+                            ->columnSpanFull(),
 
                         Forms\Components\TextInput::make('stream_url')
                             ->label('Stream URL (.m3u8)')
                             ->url()
                             ->maxLength(2048)
-                            ->visible(fn (Forms\Get $get) => $get('source_type') !== LiveChannel::SOURCE_YOUTUBE)
-                            ->required(fn (Forms\Get $get) => $get('source_type') !== LiveChannel::SOURCE_YOUTUBE)
+                            ->required()
                             ->rule('starts_with:https://')
-                            ->helperText('Must be an HTTPS HLS URL. Prefer a master playlist with 720p + 1080p variants.'),
-
-                        Forms\Components\TextInput::make('youtube_video_id')
-                            ->label('YouTube Live Video ID')
-                            ->maxLength(64)
-                            ->visible(fn (Forms\Get $get) => $get('source_type') === LiveChannel::SOURCE_YOUTUBE)
-                            ->required(fn (Forms\Get $get) => $get('source_type') === LiveChannel::SOURCE_YOUTUBE)
-                            ->helperText('The id after watch?v= — must be the currently live broadcast, public and embeddable. This is the only field the player can play.'),
-
-                        Forms\Components\TextInput::make('youtube_channel_id')
-                            ->label('YouTube Channel ID (optional)')
-                            ->maxLength(64)
-                            ->visible(fn (Forms\Get $get) => $get('source_type') === LiveChannel::SOURCE_YOUTUBE)
-                            ->helperText('Official channel identity. Not playable on its own — kept so the live video id can be resolved automatically later.'),
+                            ->helperText('Must be an HTTPS HLS URL from an official broadcaster or rights holder.'),
 
                         Forms\Components\TextInput::make('logo_path')
                             ->label('Logo URL / Path')
@@ -93,19 +80,9 @@ class LiveChannelResource extends Resource
                             ->label('Featured')
                             ->default(false),
 
-                        // Selling access to YouTube content behind a Palm TV
-                        // subscription is not permitted; entitlement applies
-                        // only to HLS we own or are licensed to distribute.
                         Forms\Components\Toggle::make('is_premium')
                             ->label('Premium Content (Requires Subscription)')
-                            ->default(false)
-                            ->disabled(fn (Forms\Get $get) => $get('source_type') === LiveChannel::SOURCE_YOUTUBE)
-                            ->dehydrateStateUsing(fn ($state, Forms\Get $get) => $get('source_type') === LiveChannel::SOURCE_YOUTUBE
-                                ? false
-                                : (bool) $state)
-                            ->helperText(fn (Forms\Get $get) => $get('source_type') === LiveChannel::SOURCE_YOUTUBE
-                                ? 'Not available for YouTube channels — YouTube content cannot be sold behind a Palm TV subscription.'
-                                : null),
+                            ->default(false),
                     ])
                     ->columns(2),
             ]);
@@ -132,13 +109,10 @@ class LiveChannelResource extends Resource
                     ->label('Source')
                     ->badge()
                     ->formatStateUsing(fn (?string $state) => LiveChannel::SOURCE_TYPES[$state] ?? 'HLS (.m3u8)')
-                    ->color(fn (?string $state) => $state === LiveChannel::SOURCE_YOUTUBE ? 'danger' : 'success'),
+                    ->color(fn (?string $state) => $state === LiveChannel::SOURCE_YOUTUBE ? 'gray' : 'success'),
 
                 Tables\Columns\TextColumn::make('stream_url')
-                    ->label('Source Reference')
-                    ->state(fn (LiveChannel $record) => $record->isYoutube()
-                        ? ($record->youtube_video_id ?? $record->youtube_channel_id)
-                        : $record->stream_url)
+                    ->label('Stream URL')
                     ->limit(40),
 
                 Tables\Columns\IconColumn::make('is_active')

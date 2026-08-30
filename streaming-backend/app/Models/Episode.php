@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ThumbnailUrl;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -13,6 +14,11 @@ class Episode extends Model
     protected $guarded = [];
 
     protected $appends = ['playable_url'];
+
+    public function getThumbnailPathAttribute(?string $value): ?string
+    {
+        return ThumbnailUrl::normalize($value);
+    }
 
     public function getPlayableUrlAttribute()
     {

@@ -1,11 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../network/api_client.dart';
 import 'auth_provider.dart';
+import 'watch_progress_provider.dart';
 import 'dart:developer';
 
 final userDataProvider =
     StateNotifierProvider<UserDataNotifier, UserDataState>((ref) {
-  return UserDataNotifier(ref.watch(apiClientProvider));
+  return UserDataNotifier(ref);
 });
 
 class UserDataState {
@@ -50,9 +51,10 @@ class UserDataState {
 }
 
 class UserDataNotifier extends StateNotifier<UserDataState> {
-  final ApiClient _apiClient;
+  final Ref _ref;
+  ApiClient get _apiClient => _ref.read(apiClientProvider);
 
-  UserDataNotifier(this._apiClient) : super(UserDataState());
+  UserDataNotifier(this._ref) : super(UserDataState());
 
   static const _historyTtl = Duration(hours: 24);
 
@@ -79,6 +81,12 @@ class UserDataNotifier extends StateNotifier<UserDataState> {
           ? _keepLastDay(watchHistory)
           : _keepLastDay(state.watchHistory),
     );
+
+    final mergedHistory = watchHistory != null
+        ? _keepLastDay(watchHistory)
+        : _keepLastDay(state.watchHistory);
+    // ignore: unawaited_futures
+    _ref.read(watchProgressProvider.notifier).mergeFromServerHistory(mergedHistory);
   }
 
   Future<List<dynamic>?> _safeGetList(String path) async {
@@ -161,6 +169,16 @@ class UserDataNotifier extends StateNotifier<UserDataState> {
     existing.insert(0, entry);
 
     state = state.copyWith(watchHistory: _keepLastDay(existing));
+
+    // Keep thumbnail progress bars in sync with Profile history writes.
+    final duration = int.tryParse('${videoJson?['duration'] ?? ''}');
+    // ignore: unawaited_futures
+    _ref.read(watchProgressProvider.notifier).save(
+          videoId: videoId,
+          episodeId: episodeId,
+          positionSeconds: positionSeconds,
+          durationSeconds: duration,
+        );
   }
 
   /// Toggle My List instantly in UI, then sync with server.

@@ -6,17 +6,17 @@ class AdIds {
   AdIds._();
 
   /// AdMob App ID — Apps → Palm TV → App ID
-  static const String androidAppId = 'ca-app-pub-2176826903948419~7631744860';
+  static const String androidAppId = 'ca-app-pub-9928693533667095~5713853454';
 
   /// Palm TV App Open
-  static const String appOpen = 'ca-app-pub-2176826903948419/1857150338';
+  static const String appOpen = 'ca-app-pub-9928693533667095/4728074842';
 
   /// Palm TV Banner
-  static const String banner = 'ca-app-pub-2176826903948419/3804656823';
+  static const String banner = 'ca-app-pub-9928693533667095/7677671812';
 
   /// Palm TV Interstitial
-  static const String interstitial = 'ca-app-pub-2176826903948419/8460006140';
+  static const String interstitial = 'ca-app-pub-9928693533667095/4740517289';
 
   /// Palm TV Rewarded
-  static const String rewarded = 'ca-app-pub-2176826903948419/7384809180';
+  static const String rewarded = 'ca-app-pub-9928693533667095/6983537243';
 }

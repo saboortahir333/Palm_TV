@@ -110,6 +110,10 @@ class Video extends Model
         static::created(function (Video $video) {
             CatalogCache::flushCatalog();
 
+            if (in_array($video->video_type, ['clip', 'clips'], true)) {
+                app(\App\Services\Gateway\ClipsFeedService::class)->forgetGuest();
+            }
+
             if ($video->is_active) {
                 \App\Jobs\SendNewContentNotification::dispatch(
                     'New Content Added!',
@@ -121,10 +125,18 @@ class Video extends Model
 
         static::updated(function (Video $video) {
             CatalogCache::forgetVideoAndCatalog($video->id);
+
+            if (in_array($video->video_type, ['clip', 'clips'], true)) {
+                app(\App\Services\Gateway\ClipsFeedService::class)->forgetGuest();
+            }
         });
 
         static::deleted(function (Video $video) {
             CatalogCache::forgetVideoAndCatalog($video->id);
+
+            if (in_array($video->video_type, ['clip', 'clips'], true)) {
+                app(\App\Services\Gateway\ClipsFeedService::class)->forgetGuest();
+            }
         });
     }
 }

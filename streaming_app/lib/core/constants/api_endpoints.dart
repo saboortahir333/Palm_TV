@@ -177,13 +177,28 @@ class ApiEndpoints {
           return entry.value;
         }
       }
+      // Host blocked on many networks — try public GCS endpoint for raw MP4.
+      return path
+          .replaceFirst(
+            'https://commondatastorage.googleapis.com/',
+            'https://storage.googleapis.com/',
+          )
+          .replaceFirst(
+            'http://commondatastorage.googleapis.com/',
+            'https://storage.googleapis.com/',
+          );
     }
 
-    return path;
+    return path
+        .replaceFirst(
+          'https://commondatastorage.googleapis.com/',
+          'https://storage.googleapis.com/',
+        );
   }
 
   // API Endpoints
   static const String homeMedia = 'v1/media/home';
+  static const String clipsMedia = 'v1/media/clips';
   static const String banners = 'v1/banners';
   static const String adsConfig = 'v1/ads-config';
   // Clips screen — maps to movie-type categories in DB (e.g. "Trending Movies")
@@ -192,6 +207,10 @@ class ApiEndpoints {
   static const String watchHistory = 'v1/watch-history';
   static const String favorites = 'v1/favorites';
   static const String user = 'v1/user';
+  static const String iapPlans = 'v1/iap/plans';
+  static const String iapStatus = 'v1/iap/status';
+  static const String iapVerify = 'v1/iap/verify';
+  static const String iapRestore = 'v1/iap/restore';
 
   // Live TV (Laravel LiveChannelApiController)
   static const String liveHome = 'v1/live/home';

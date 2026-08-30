@@ -12,11 +12,11 @@ class AdSettingSeeder extends Seeder
         AdSetting::updateOrCreate(
             ['platform' => 'android'],
             [
-                'admob_app_id' => 'ca-app-pub-2176826903948419~7631744860',
-                'app_open_id' => 'ca-app-pub-2176826903948419/1857150338',
-                'banner_id' => 'ca-app-pub-2176826903948419/3804656823',
-                'interstitial_id' => 'ca-app-pub-2176826903948419/8460006140',
-                'rewarded_id' => 'ca-app-pub-2176826903948419/7384809180',
+                'admob_app_id' => 'ca-app-pub-9928693533667095~5713853454',
+                'app_open_id' => 'ca-app-pub-9928693533667095/4728074842',
+                'banner_id' => 'ca-app-pub-9928693533667095/7677671812',
+                'interstitial_id' => 'ca-app-pub-9928693533667095/4740517289',
+                'rewarded_id' => 'ca-app-pub-9928693533667095/6983537243',
                 'app_open_enabled' => true,
                 'banner_enabled' => true,
                 'interstitial_enabled' => true,

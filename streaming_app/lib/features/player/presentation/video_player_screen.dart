@@ -11,7 +11,11 @@ import 'package:palm_tv/core/ads/ads_service.dart';
 import 'package:palm_tv/core/constants/app_colors.dart';
 import 'package:palm_tv/core/providers/auth_provider.dart';
 import 'package:palm_tv/core/providers/user_data_provider.dart';
+import 'package:palm_tv/core/providers/watch_progress_provider.dart';
+import 'package:palm_tv/core/providers/subscription_provider.dart';
 import 'package:palm_tv/core/providers/video_quality_provider.dart';
+import 'package:palm_tv/core/subscription/subscription_access.dart';
+import 'package:palm_tv/core/models/live_playback_hints.dart';
 import 'package:palm_tv/core/models/video_quality_preference.dart';
 import 'package:palm_tv/core/services/download_service.dart';
 import 'package:palm_tv/core/services/hls_quality_resolver.dart';
@@ -42,8 +46,12 @@ class VideoPlayerScreen extends ConsumerStatefulWidget {
   /// Listing metadata for live favorites (Phase 4).
   final LiveChannelModel? liveChannel;
 
-  /// Backend hint (`suggested_max_height`) — Live Auto is capped to this.
+  /// Backend hint (`suggested_max_height`) — soft-caps **Live Auto only**.
+  /// Explicit Profile qualities (360p / 1080p) are never limited by this.
   final int? suggestedMaxHeight;
+
+  /// Backend tuning for live buffer / stall recovery.
+  final LivePlaybackHints livePlaybackHints;
 
   const VideoPlayerScreen({
     super.key,
@@ -55,6 +63,7 @@ class VideoPlayerScreen extends ConsumerStatefulWidget {
     this.liveFallbackUrls = const [],
     this.liveChannel,
     this.suggestedMaxHeight,
+    this.livePlaybackHints = const LivePlaybackHints(),
   });
 
   @override
@@ -73,19 +82,23 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   String? _error;
   bool _isBuffering = true;
   bool _playbackStarted = false;
-  bool _isReconnecting = false;
   bool _liveBuffering = false;
-  bool _loweringQuality = false;
+  bool _stabilizingStream = false;
   int _reconnectAttempts = 0;
-  static const int _maxReconnectAttempts = 3;
-  static const int _maxLiveQualitySteps = 4;
+  static const int _maxReconnectAttempts = 2;
+  static const int _maxLiveQualitySteps = 3;
+  static const int _stabilizeWatchdogSeconds = 12;
   int _liveQualitySteps = 0;
   int _liveUrlIndex = 0;
   late final List<String> _livePlayUrls;
-  /// Dynamic height cap for live (starts from Auto/API hint; steps down on stall).
   late int _liveHeightCap;
+  late int _liveQualityFloor;
+  late int _liveTargetHeight;
   bool _liveRecoveryInFlight = false;
   DateTime? _liveBufferingSince;
+  DateTime? _lastLiveRecoveryAt;
+  /// When the "stabilizing" overlay went up — watchdog escalates if it sticks.
+  DateTime? _stabilizingSince;
   int _lastLivePositionMs = -1;
   int _lastSavedSeconds = -1;
   bool _resumeApplied = false;
@@ -115,8 +128,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       ),
     ];
     _liveUrlIndex = 0;
-    // Tightened on first [_startPlayback] from the user preference + API hint.
+    // Set on first [_startPlayback] after preference loads.
     _liveHeightCap = 360;
+    _liveQualityFloor = 140;
+    _liveTargetHeight = 360;
 
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.landscapeRight,
@@ -128,11 +143,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       unawaited(WakelockPlus.enable());
     }
 
-    // VOD: large buffer. Live: modest buffer so slow nets can fill without
-    // drifting minutes behind the live edge.
+    // VOD: large buffer. Live: modest buffer — larger for HD so 720/1080 can fill.
     _player = Player(
       configuration: PlayerConfiguration(
-        bufferSize: widget.isLive ? 8 * 1024 * 1024 : 32 * 1024 * 1024,
+        bufferSize: widget.isLive ? 24 * 1024 * 1024 : 32 * 1024 * 1024,
       ),
     );
 
@@ -149,7 +163,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         }
         // Live HLS often reports buffering=true forever even while frames play.
         // Once started, only cover UI while reconnecting / stepping quality.
-        if (_playbackStarted && !_isReconnecting && !_loweringQuality) {
+        if (_playbackStarted && !_stabilizingStream) {
           return;
         }
       }
@@ -162,25 +176,29 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         setState(() {
           _playbackStarted = true;
           _isBuffering = false;
-          _isReconnecting = false;
-          _loweringQuality = false;
+          _stabilizingStream = false;
         });
+        _stabilizingSince = null;
         _liveBufferingSince = null;
+        _reconnectAttempts = 0;
       }
     });
 
     _positionSub = _player.stream.position.listen((pos) {
       if (_isClosing) return;
       // Live: first progressing position means we have content — drop spinner.
-      if (widget.isLive && !_playbackStarted && pos.inMilliseconds > 0) {
-        setState(() {
-          _playbackStarted = true;
-          _isBuffering = false;
-        });
-        _lastLivePositionMs = pos.inMilliseconds;
-        return;
-      }
       if (widget.isLive) {
+        // Frames are arriving — never leave an overlay covering live video.
+        if (pos.inMilliseconds > 0 &&
+            (!_playbackStarted || _isBuffering || _stabilizingStream)) {
+          setState(() {
+            _playbackStarted = true;
+            _isBuffering = false;
+            _stabilizingStream = false;
+          });
+          _stabilizingSince = null;
+          _liveBufferingSince = null;
+        }
         _lastLivePositionMs = pos.inMilliseconds;
         return;
       }
@@ -196,7 +214,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (widget.isLive) {
       _errorSub = _player.stream.error.listen((_) {
         if (_isClosing || !_playbackStarted) return;
-        unawaited(_handleLiveStallOrError(fromError: true));
+        unawaited(_handleLiveStallOrError());
       });
       _stallWatchTimer = Timer.periodic(const Duration(seconds: 3), (_) {
         _checkLiveStall();
@@ -255,15 +273,12 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     if (!isLocal) {
       await ref.read(videoQualityProvider.notifier).ready;
       if (_isClosing) return;
-      final quality = ref.read(videoQualityProvider);
+      final quality = ref.read(effectiveVideoQualityProvider);
+      final planCap = ref.read(subscriptionMaxHeightCapProvider);
       try {
         if (widget.isLive) {
           if (!isReconnect) {
-            // Fresh start: honor user preference (Live Auto → 360) + API hint.
-            _liveHeightCap = quality.effectiveTargetHeight(
-              isLive: true,
-              maxHeightCap: widget.suggestedMaxHeight,
-            );
+            _applyLiveQualityCaps(quality);
           }
           playUrl = await HlsQualityResolver(liveTimeouts: true).resolve(
             playUrl: playUrl,
@@ -277,12 +292,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
             playUrl: playUrl,
             preference: quality,
             streams: widget.video.streams,
+            maxHeightCap: planCap,
           );
         }
       } catch (_) {
         if (widget.isLive) {
           if (!mounted || _isClosing) return;
-          await _attemptLiveQualityStepDown(thenMirror: true);
+          await _attemptLiveRecovery();
           return;
         }
       }
@@ -295,8 +311,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         _error = widget.isLive
             ? 'This live channel has no playable stream URL.'
             : 'No playable video URL found for this title.';
-        _isReconnecting = false;
-        _loweringQuality = false;
+        _stabilizingStream = false;
       });
       return;
     }
@@ -306,24 +321,35 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
         final platform = _player.platform;
         if (platform is NativePlayer) {
           if (widget.isLive) {
-            // Slow-net friendly live profile: enough cache to start, not so
-            // large that we lag minutes behind the edge.
+            final cacheSecs = widget.livePlaybackHints.bufferSecs;
+            final hdLive = _liveHeightCap >= 720;
             await platform.setProperty('cache', 'yes');
             if (_isClosing) return;
-            await platform.setProperty('demuxer-max-bytes', '12MiB');
+            await platform.setProperty(
+              'demuxer-max-bytes',
+              hdLive ? '32MiB' : '20MiB',
+            );
             if (_isClosing) return;
-            await platform.setProperty('demuxer-max-back-bytes', '4MiB');
+            await platform.setProperty(
+              'demuxer-max-back-bytes',
+              hdLive ? '10MiB' : '6MiB',
+            );
             if (_isClosing) return;
-            await platform.setProperty('demuxer-readahead-secs', '6');
+            await platform.setProperty(
+              'demuxer-readahead-secs',
+              hdLive ? '14' : '10',
+            );
             if (_isClosing) return;
-            await platform.setProperty('cache-secs', '8');
+            await platform.setProperty(
+              'cache-secs',
+              hdLive ? '${cacheSecs + 4}' : '$cacheSecs',
+            );
             if (_isClosing) return;
-            await platform.setProperty('network-timeout', '60');
+            await platform.setProperty('network-timeout', '90');
             if (_isClosing) return;
-            // Warm a few more segments so slow devices can fill before edge.
             await platform.setProperty(
               'demuxer-lavf-o',
-              'live_start_index=-5',
+              'live_start_index=-8',
             );
             if (_isClosing) return;
             if (ApiEndpoints.isHlsUrl(playUrl)) {
@@ -365,7 +391,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       if (mounted && !_isClosing) {
         setState(() {
           _error = null;
-          _isReconnecting = false;
           // Don't clear buffering yet for live — wait for playing/position.
           if (!widget.isLive) {
             _isBuffering = false;
@@ -380,29 +405,65 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     } catch (e) {
       if (!mounted || _isClosing) return;
       if (widget.isLive) {
-        await _attemptLiveQualityStepDown(thenMirror: true);
+        await _attemptLiveRecovery();
         return;
       }
       setState(() {
         _error = 'Unable to start playback. Please try again.';
-        _isReconnecting = false;
       });
     }
   }
 
   void _checkLiveStall() {
     if (_isClosing || !mounted || !widget.isLive) return;
-    if (!_playbackStarted || _liveRecoveryInFlight || _isReconnecting) return;
+    if (_liveRecoveryInFlight) return;
+
+    final pos = _player.state.position.inMilliseconds;
+
+    // Video is actually moving — clear any overlay and reset stall tracking.
+    if (pos > 0 && pos != _lastLivePositionMs) {
+      if (_stabilizingStream || _isBuffering) {
+        setState(() {
+          _playbackStarted = true;
+          _stabilizingStream = false;
+          _isBuffering = false;
+        });
+      }
+      _stabilizingSince = null;
+      _liveBufferingSince = null;
+      _lastLivePositionMs = pos;
+      return;
+    }
+
+    // Watchdog: a "stabilizing" reopen that never produced frames must escalate
+    // instead of leaving the spinner up forever.
+    final stabilizingSince = _stabilizingSince;
+    if (_stabilizingStream && stabilizingSince != null) {
+      final waited = DateTime.now().difference(stabilizingSince);
+      if (waited >= Duration(seconds: _stabilizeWatchdogSeconds)) {
+        _stabilizingSince = null;
+        unawaited(_handleLiveStallOrError());
+      }
+      return;
+    }
+    if (_stabilizingStream) return;
+
+    if (!_playbackStarted) return;
+    if (_player.state.playing) {
+      _liveBufferingSince = null;
+      return;
+    }
     if (!_liveBuffering) return;
 
     final since = _liveBufferingSince;
     if (since == null) return;
-    if (DateTime.now().difference(since) < const Duration(seconds: 8)) {
+    final stallThreshold = Duration(
+      seconds: widget.livePlaybackHints.stallRecoverySecs,
+    );
+    if (DateTime.now().difference(since) < stallThreshold) {
       return;
     }
 
-    // Position must not be advancing while buffering.
-    final pos = _player.state.position.inMilliseconds;
     if (_lastLivePositionMs >= 0 &&
         (pos - _lastLivePositionMs).abs() > 500) {
       _lastLivePositionMs = pos;
@@ -410,75 +471,97 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       return;
     }
 
-    unawaited(_handleLiveStallOrError(fromError: false));
+    unawaited(_handleLiveStallOrError());
   }
 
-  Future<void> _handleLiveStallOrError({required bool fromError}) async {
+  Future<void> _handleLiveStallOrError() async {
     if (_isClosing || !mounted || !widget.isLive) return;
     if (_liveRecoveryInFlight) return;
-    await _attemptLiveQualityStepDown(thenMirror: true);
+    await _attemptLiveRecovery();
   }
 
-  /// Step live height down (360→240→140→lowest), then mirror reconnect.
-  Future<void> _attemptLiveQualityStepDown({
-    required bool thenMirror,
-  }) async {
+  void _markStabilizing() {
+    _stabilizingSince = DateTime.now();
+    if (mounted && !_isClosing) {
+      setState(() {
+        _error = null;
+        _stabilizingStream = true;
+        _isBuffering = true;
+      });
+    }
+  }
+
+  /// Gentle recovery: mirror → step down within the user's floor → soft retry.
+  ///
+  /// Never returns while leaving the stabilizing overlay up: every branch either
+  /// reopens playback or surfaces an actionable error.
+  Future<void> _attemptLiveRecovery() async {
     if (_isClosing || !mounted) return;
     if (_liveRecoveryInFlight) return;
+
+    // Wait out the cooldown rather than dropping the request — silently
+    // returning here is what previously froze the overlay.
+    final last = _lastLiveRecoveryAt;
+    final cooldown = Duration(
+      seconds: widget.livePlaybackHints.recoveryCooldownSecs,
+    );
+    if (last != null) {
+      final elapsed = DateTime.now().difference(last);
+      if (elapsed < cooldown) {
+        await Future<void>.delayed(cooldown - elapsed);
+        if (_isClosing || !mounted || _liveRecoveryInFlight) return;
+      }
+    }
+
     _liveRecoveryInFlight = true;
+    _lastLiveRecoveryAt = DateTime.now();
 
     try {
-      if (_liveQualitySteps < _maxLiveQualitySteps && _liveHeightCap > 140) {
+      // Mirrors keep the user's chosen quality — always try them first.
+      if (_liveUrlIndex < _livePlayUrls.length - 1) {
+        _liveUrlIndex++;
+        _markStabilizing();
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (_isClosing || !mounted) return;
+        _liveRecoveryInFlight = false;
+        await _startPlayback(isReconnect: true);
+        return;
+      }
+
+      if (_liveHeightCap > _liveQualityFloor &&
+          _liveQualitySteps < _maxLiveQualitySteps) {
         final next = _nextLiveHeightCap(_liveHeightCap);
         if (next < _liveHeightCap) {
           _liveQualitySteps++;
           _liveHeightCap = next;
-          if (mounted && !_isClosing) {
-            setState(() {
-              _error = null;
-              _loweringQuality = true;
-              _isReconnecting = true;
-              _isBuffering = true;
-              _playbackStarted = false;
-            });
-          }
-          await Future<void>.delayed(const Duration(milliseconds: 350));
+          _liveUrlIndex = 0;
+          _markStabilizing();
+          await Future<void>.delayed(const Duration(milliseconds: 500));
           if (_isClosing || !mounted) return;
-          // Release lock before reopen so start-failure can step again.
           _liveRecoveryInFlight = false;
           await _startPlayback(isReconnect: true);
           return;
         }
       }
 
-      // Already at floor (or step exhausted) — try lowest variant once, then mirrors.
-      if (_liveQualitySteps < _maxLiveQualitySteps) {
-        _liveQualitySteps++;
-        _liveHeightCap = 140;
-        if (mounted && !_isClosing) {
-          setState(() {
-            _error = null;
-            _loweringQuality = true;
-            _isReconnecting = true;
-            _isBuffering = true;
-            _playbackStarted = false;
-          });
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (_reconnectAttempts < _maxReconnectAttempts) {
+        _reconnectAttempts++;
+        _liveUrlIndex = 0;
+        _markStabilizing();
+        await Future<void>.delayed(Duration(seconds: _reconnectAttempts));
         if (_isClosing || !mounted) return;
         _liveRecoveryInFlight = false;
-        await _startPlaybackWithLowestVariant();
+        await _startPlayback(isReconnect: true);
         return;
       }
 
-      if (thenMirror) {
-        _liveRecoveryInFlight = false;
-        await _attemptReconnect();
-      } else if (mounted && !_isClosing) {
+      if (mounted && !_isClosing) {
+        _stabilizingSince = null;
         setState(() {
-          _error = 'Channel temporarily unavailable. Please try again.';
-          _isReconnecting = false;
-          _loweringQuality = false;
+          _error =
+              'This channel keeps buffering on your connection. Try Auto quality or tap Retry.';
+          _stabilizingStream = false;
+          _isBuffering = false;
         });
       }
     } finally {
@@ -489,134 +572,58 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
   int _nextLiveHeightCap(int current) {
     const ladder = [1080, 720, 480, 360, 240, 140];
     for (final h in ladder) {
-      if (h < current) return h;
+      if (h < current && h >= _liveQualityFloor) return h;
     }
-    return 140;
+    return _liveQualityFloor;
   }
 
-  Future<void> _startPlaybackWithLowestVariant() async {
-    if (_isClosing || !mounted) return;
-
-    String playUrl = widget.video.videoUrl;
-    if (_livePlayUrls.isNotEmpty) {
-      final idx = _liveUrlIndex.clamp(0, _livePlayUrls.length - 1);
-      playUrl = _livePlayUrls[idx];
+  void _applyLiveQualityCaps(VideoQualityPreference quality) {
+    final planCap = ref.read(subscriptionProvider).maxHeightCap;
+    final floors = widget.livePlaybackHints.recoveryFloorsByTarget;
+    var target = quality.initialLiveHeightCap(
+      suggestedMaxHeight: widget.suggestedMaxHeight,
+    );
+    if (target > planCap) {
+      target = planCap;
     }
-
-    try {
-      playUrl = await HlsQualityResolver(liveTimeouts: true)
-          .resolveLowest(playUrl);
-    } catch (_) {
-      await _attemptReconnect();
-      return;
+    _liveTargetHeight = target;
+    _liveQualityFloor = quality.liveRecoveryFloorHeight(
+      serverFloors: floors.isEmpty ? null : floors,
+    );
+    _liveHeightCap = _liveTargetHeight;
+    if (_liveHeightCap < _liveQualityFloor) {
+      _liveHeightCap = _liveQualityFloor;
     }
-
-    if (_isClosing || !mounted) return;
-
-    try {
-      final platform = _player.platform;
-      if (platform is NativePlayer) {
-        await platform.setProperty('cache', 'yes');
-        if (_isClosing) return;
-        await platform.setProperty('demuxer-max-bytes', '12MiB');
-        if (_isClosing) return;
-        await platform.setProperty('demuxer-max-back-bytes', '4MiB');
-        if (_isClosing) return;
-        await platform.setProperty('demuxer-readahead-secs', '6');
-        if (_isClosing) return;
-        await platform.setProperty('cache-secs', '8');
-        if (_isClosing) return;
-        await platform.setProperty('network-timeout', '60');
-        if (_isClosing) return;
-        await platform.setProperty('demuxer-lavf-o', 'live_start_index=-5');
-        if (_isClosing) return;
-        if (ApiEndpoints.isHlsUrl(playUrl)) {
-          await platform.setProperty('hls-bitrate', 'no');
-        }
-      }
-
-      if (_isClosing) return;
-      await _player.open(Media(playUrl), play: false);
-      if (_isClosing) {
-        unawaited(_player.stop());
-        return;
-      }
-      await _player.play();
-      if (mounted && !_isClosing) {
-        setState(() {
-          _error = null;
-          _isReconnecting = false;
-        });
-      }
-    } catch (_) {
-      if (!mounted || _isClosing) return;
-      await _attemptReconnect();
+    if (_liveHeightCap > planCap) {
+      _liveHeightCap = planCap;
     }
-  }
-
-  Future<void> _attemptReconnect() async {
-    if (_isClosing || !mounted) return;
-
-    // Prefer the next mirror before retrying the same URL again.
-    if (_liveUrlIndex < _livePlayUrls.length - 1) {
-      _liveUrlIndex++;
-      setState(() {
-        _error = null;
-        _isReconnecting = true;
-        _isBuffering = true;
-      });
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      if (_isClosing || !mounted) return;
-      await _startPlayback(isReconnect: true);
-      return;
-    }
-
-    if (_reconnectAttempts < _maxReconnectAttempts) {
-      _reconnectAttempts++;
-      _liveUrlIndex = 0; // cycle mirrors again
-      setState(() {
-        _error = null;
-        _isReconnecting = true;
-        _isBuffering = true;
-      });
-      final delay = Duration(seconds: _reconnectAttempts);
-      await Future<void>.delayed(delay);
-      if (_isClosing || !mounted) return;
-      await _startPlayback(isReconnect: true);
-      return;
-    }
-
-    setState(() {
-      _error = 'Channel temporarily unavailable. Please try again.';
-      _isReconnecting = false;
-      _loweringQuality = false;
-    });
   }
 
   Future<void> _manualRetry() async {
     if (_isClosing) return;
     setState(() {
       _error = null;
-      _isReconnecting = false;
-      _loweringQuality = false;
+      _stabilizingStream = false;
       _isBuffering = true;
       _reconnectAttempts = 0;
       _liveUrlIndex = 0;
       _liveQualitySteps = 0;
       _liveRecoveryInFlight = false;
       _liveBufferingSince = null;
+      _lastLiveRecoveryAt = null;
     });
-    final quality = ref.read(videoQualityProvider);
-    _liveHeightCap = quality.effectiveTargetHeight(
-      isLive: true,
-      maxHeightCap: widget.suggestedMaxHeight,
-    );
+    _stabilizingSince = null;
+    final quality = ref.read(effectiveVideoQualityProvider);
+    _applyLiveQualityCaps(quality);
+    _liveHeightCap = _liveTargetHeight;
     await _startPlayback();
   }
 
   Future<void> _showLiveQualityPicker() async {
     if (_isClosing || !mounted) return;
-    final current = ref.read(videoQualityProvider);
+    final current = ref.read(effectiveVideoQualityProvider);
+    final maxCap = ref.read(subscriptionProvider).maxHeightCap;
+    final entitlement = ref.read(subscriptionProvider).entitlement;
 
     final selected = await showModalBottomSheet<VideoQualityPreference>(
       context: context,
@@ -644,27 +651,29 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
                 child: Text(
-                  'Live Auto starts at 360p for weak networks, then you can raise quality. Same preference is shared with VOD on this device.',
+                  '720p and 1080p start at your pick, then gently adapt on slow networks (not below 480p / 360p). Use Auto for maximum stability.',
                   style: TextStyle(color: Colors.white70, fontSize: 12),
                 ),
               ),
-              ...VideoQualityPreference.selectable.map((q) {
-                final selectedNow = q == current;
-                return ListTile(
-                  title: Text(
-                    q.liveLabel,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight:
-                          selectedNow ? FontWeight.w700 : FontWeight.w400,
-                    ),
-                  ),
-                  trailing: selectedNow
-                      ? const Icon(Icons.check, color: Colors.white)
-                      : null,
-                  onTap: () => Navigator.pop(sheetContext, q),
-                );
-              }),
+              for (final q in VideoQualityPreference.selectable)
+                SubscriptionQualityTile(
+                  quality: q,
+                  maxHeightCap: maxCap,
+                  planMaxQuality: entitlement.maxQuality,
+                  planName: entitlement.planName,
+                  isSelected: q == current,
+                  label: q.liveLabel,
+                  onSelectUnlocked: () => Navigator.pop(sheetContext, q),
+                  onLockedTap: () {
+                    Navigator.pop(sheetContext);
+                    showQualityUpgradeDialog(
+                      context,
+                      requestedQuality: q,
+                      planMaxQuality: entitlement.maxQuality,
+                      planName: entitlement.planName,
+                    );
+                  },
+                ),
               const SizedBox(height: 8),
             ],
           ),
@@ -674,13 +683,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
 
     if (selected == null || _isClosing || !mounted) return;
     if (selected == current) return;
+    if (qualityExceedsPlan(selected, maxCap)) return;
 
     await ref.read(videoQualityProvider.notifier).setQuality(selected);
     if (_isClosing || !mounted) return;
-    _liveHeightCap = selected.effectiveTargetHeight(
-      isLive: true,
-      maxHeightCap: widget.suggestedMaxHeight,
-    );
+    _applyLiveQualityCaps(ref.read(effectiveVideoQualityProvider));
     _liveQualitySteps = 0;
     await _manualRetry();
   }
@@ -718,7 +725,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     int minSeconds = 5,
   }) async {
     if (_isClosing || widget.isLive) return;
-    if (!_authenticated) return;
     if (_historyVideoId <= 0) return;
 
     final seconds = _player.state.position.inSeconds;
@@ -729,6 +735,24 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     }
 
     _lastSavedSeconds = seconds;
+
+    final durationSeconds = _player.state.duration.inSeconds > 0
+        ? _player.state.duration.inSeconds
+        : widget.video.duration;
+
+    // Local continue-watching bar + resume dialog (works for guests too).
+    if (mounted && !_isClosing) {
+      unawaited(
+        ref.read(watchProgressProvider.notifier).save(
+              videoId: _historyVideoId,
+              episodeId: _historyEpisodeId,
+              positionSeconds: seconds,
+              durationSeconds: durationSeconds,
+            ),
+      );
+    }
+
+    if (!_authenticated) return;
 
     // Keep Profile watch history in sync immediately (last 24h window).
     if (mounted && !_isClosing) {
@@ -780,6 +804,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
     }
 
     final seconds = _player.state.position.inSeconds;
+    final durationSeconds = _player.state.duration.inSeconds > 0
+        ? _player.state.duration.inSeconds
+        : widget.video.duration;
     final historyVideoId = _historyVideoId;
     final historyEpisodeId = _historyEpisodeId;
     final historyJson = _historyVideoJson();
@@ -805,24 +832,37 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
       // Native player teardown errors must never block screen navigation.
     }
 
-    if (!widget.isLive && _authenticated && historyVideoId > 0 && seconds >= 5) {
-      // Update local history while ref is still valid (before super.dispose).
+    if (!widget.isLive && historyVideoId > 0 && seconds >= 5) {
       try {
-        ref.read(userDataProvider.notifier).upsertWatchHistory(
-              videoId: historyVideoId,
-              episodeId: historyEpisodeId,
-              positionSeconds: seconds,
-              videoJson: historyJson,
-            );
+        unawaited(
+          ref.read(watchProgressProvider.notifier).save(
+                videoId: historyVideoId,
+                episodeId: historyEpisodeId,
+                positionSeconds: seconds,
+                durationSeconds: durationSeconds,
+              ),
+        );
       } catch (_) {}
 
-      unawaited(
-        _mediaService.saveWatchPosition(
-          videoId: historyVideoId,
-          episodeId: historyEpisodeId,
-          positionSeconds: seconds,
-        ),
-      );
+      if (_authenticated) {
+        // Update Profile history while ref is still valid (before super.dispose).
+        try {
+          ref.read(userDataProvider.notifier).upsertWatchHistory(
+                videoId: historyVideoId,
+                episodeId: historyEpisodeId,
+                positionSeconds: seconds,
+                videoJson: historyJson,
+              );
+        } catch (_) {}
+
+        unawaited(
+          _mediaService.saveWatchPosition(
+            videoId: historyVideoId,
+            episodeId: historyEpisodeId,
+            positionSeconds: seconds,
+          ),
+        );
+      }
     }
 
     super.dispose();
@@ -910,7 +950,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
               isLive: widget.isLive,
               title: widget.isLive ? widget.video.title : null,
               qualityLabel: widget.isLive
-                  ? ref.watch(videoQualityProvider).liveLabel
+                  ? ref.watch(effectiveVideoQualityProvider).liveLabel
                   : null,
               onBack: _handleBack,
               onQualityTap: widget.isLive ? _showLiveQualityPicker : null,
@@ -941,9 +981,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     }
                   : null,
             ),
-            if ((_isBuffering && !_playbackStarted) ||
-                _isReconnecting ||
-                _loweringQuality)
+            if ((_isBuffering && !_playbackStarted) || _stabilizingStream)
               ColoredBox(
                 color: Colors.black54,
                 child: Center(
@@ -951,25 +989,17 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const CircularProgressIndicator(color: Colors.white),
-                      if (_loweringQuality) ...[
+                      if (_stabilizingStream) ...[
                         const SizedBox(height: 12),
                         Text(
-                          'Slow connection — lowering quality… (${_liveHeightCap}p)',
+                          _liveHeightCap < _liveTargetHeight
+                              ? 'Weak connection — trying ${_liveHeightCap}p…'
+                              : 'Reconnecting to live stream…',
                           style: const TextStyle(
                             color: Colors.white70,
                             fontSize: 13,
                           ),
-                        ),
-                      ] else if (_isReconnecting) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          widget.isLive && _livePlayUrls.length > 1
-                              ? 'Reconnecting… mirror ${_liveUrlIndex + 1}/${_livePlayUrls.length}'
-                              : 'Reconnecting… ($_reconnectAttempts/$_maxReconnectAttempts)',
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 13,
-                          ),
+                          textAlign: TextAlign.center,
                         ),
                       ] else if (widget.isLive) ...[
                         const SizedBox(height: 12),

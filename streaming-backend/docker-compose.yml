@@ -11,10 +11,17 @@ services:
     tty: true
     environment:
       SERVICE_NAME: app
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: redis
+      REDIS_CLIENT: predis
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
     volumes:
       - ./:/var/www
     networks:
       - streaming_network
+    depends_on:
+      - redis
 
   # 2. NGINX Web Server Configuration
   nginx:

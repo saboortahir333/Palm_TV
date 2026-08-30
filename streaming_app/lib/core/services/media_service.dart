@@ -6,6 +6,14 @@ import '../../models/category_model.dart';
 import '../../models/banner_model.dart';
 import '../../models/live_channel_model.dart';
 
+/// Paginated clips feed payload from `GET v1/media/clips`.
+typedef ClipsFeedPage = ({
+  List<VideoModel> videos,
+  bool hasMore,
+  int page,
+  int perPage,
+});
+
 /// Handles all media-related API calls:
 /// home feed, categories, video details, search, and banners.
 class MediaService {
@@ -62,6 +70,27 @@ class MediaService {
   }
 
   // ── Category Videos ────────────────────────────────────────────────────────
+
+  /// Dedicated short-form clips feed (falls back to video_type=clip server-side).
+  Future<ClipsFeedPage> getClips({int page = 1, int perPage = 30}) async {
+    final response = await _client.dio.get(
+      ApiEndpoints.clipsMedia,
+      queryParameters: {'page': page, 'per_page': perPage},
+    );
+    _assertSuccess(response);
+    final list = response.data['data'] as List? ?? [];
+    final meta = response.data['meta'];
+    final hasMore = parseClipsHasMore(meta);
+
+    return (
+      videos: list
+          .map((v) => VideoModel.fromJson(v as Map<String, dynamic>))
+          .toList(),
+      hasMore: hasMore,
+      page: page,
+      perPage: perPage,
+    );
+  }
 
   /// Fetches videos for a category using the LIKE-based backend query.
   /// e.g. getCategoryVideos('movies') matches "Trending Movies", "Funny Movies"
@@ -150,7 +179,19 @@ class MediaService {
     await _client.dio.post(ApiEndpoints.favorites, data: body);
   }
 
-  // ── Private Helpers ────────────────────────────────────────────────────────
+  /// Public for clips pagination tests and provider.
+  static bool parseClipsHasMore(Object? meta) {
+    if (meta is! Map) return false;
+    final map = Map<String, dynamic>.from(meta);
+    final raw = map['has_more'];
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    if (raw is String) {
+      final lower = raw.toLowerCase();
+      return lower == 'true' || lower == '1';
+    }
+    return false;
+  }
 
   void _assertSuccess(Response response) {
     if (response.data['success'] != true) {
